@@ -264,6 +264,94 @@ export function transferFlows(
   return flows;
 }
 
+// Двойная запись: суммы технических статей по каждому счёту за период.
+// «Копилка»: расход — пополнение вклада со свободных денег, доход — снятие
+// с вклада на свободные деньги. «Кредитки»: доход — заёмные деньги, то есть
+// покупки по карте и снятие с неё; расход — погашение со свободных денег.
+// С этими статьями недельный «Баланс» совпадает с изменением свободных денег:
+// покупка по кредитке даёт расход по своей статье и такой же доход по
+// «Кредиткам», а свободные деньги уходят только в неделю погашения.
+export interface TechnicalFlows {
+  toDeposit: Map<string, number>; // id вклада -> пополнения
+  fromDeposit: Map<string, number>; // id вклада -> снятия
+  repay: Map<string, number>; // id карты -> погашения
+  borrowed: Map<string, number>; // id карты -> покупки и снятия с карты
+}
+
+export type TechnicalFlowKind = keyof TechnicalFlows;
+
+// Одна запись технической статьи: вид, счёт вклада или карты, дата и сумма.
+// Нужна и для сумм в ячейках, и для подсказки «когда и с какого счёта».
+export interface TechnicalEntry {
+  kind: TechnicalFlowKind;
+  accountId: string;
+  date: string;
+  amount: number;
+}
+
+export function technicalEntries(
+  accounts: Account[],
+  operations: Operation[],
+  status: Operation["status"],
+  from: string,
+  to: string
+): TechnicalEntry[] {
+  const groupById = new Map(accounts.map((account) => [account.id, accountGroup(account)]));
+  const entries: TechnicalEntry[] = [];
+
+  for (const operation of operations) {
+    if (operation.status !== status) continue;
+    if (operation.date < from || operation.date > to) continue;
+    const base = { date: operation.date, amount: operation.amount };
+
+    if (operation.type === "expense") {
+      if (groupById.get(operation.accountId) === "credit") {
+        entries.push({ ...base, kind: "borrowed", accountId: operation.accountId });
+      }
+      continue;
+    }
+    if (operation.type !== "transfer") continue;
+    // Одна нога на перевод: берём исходящую.
+    if (operation.accountId !== operation.sourceAccountId) continue;
+
+    const source = operation.sourceAccountId ?? "";
+    const target = operation.targetAccountId ?? "";
+    const sourceGroup = groupById.get(source);
+    const targetGroup = groupById.get(target);
+
+    if (sourceGroup === "liquid" && targetGroup === "deposit") {
+      entries.push({ ...base, kind: "toDeposit", accountId: target });
+    } else if (sourceGroup === "deposit" && targetGroup === "liquid") {
+      entries.push({ ...base, kind: "fromDeposit", accountId: source });
+    } else if (sourceGroup === "liquid" && targetGroup === "credit") {
+      entries.push({ ...base, kind: "repay", accountId: target });
+    } else if (sourceGroup === "credit" && targetGroup === "liquid") {
+      entries.push({ ...base, kind: "borrowed", accountId: source });
+    }
+  }
+  return entries.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+export function technicalFlows(
+  accounts: Account[],
+  operations: Operation[],
+  status: Operation["status"],
+  from: string,
+  to: string
+): TechnicalFlows {
+  const flows: TechnicalFlows = {
+    toDeposit: new Map(),
+    fromDeposit: new Map(),
+    repay: new Map(),
+    borrowed: new Map()
+  };
+  for (const entry of technicalEntries(accounts, operations, status, from, to)) {
+    const map = flows[entry.kind];
+    map.set(entry.accountId, round((map.get(entry.accountId) ?? 0) + entry.amount));
+  }
+  return flows;
+}
+
 // QA-6: относится ли операция к счёту. Для перевода это обе ноги — иначе
 // фильтр по кредитке или вкладу не показывает приходы: погашения и
 // пополнения, у которых нога списания принадлежит другому счёту.

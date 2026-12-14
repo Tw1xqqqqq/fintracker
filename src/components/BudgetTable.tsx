@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowLeftRight,
   CalendarSync,
@@ -14,7 +14,7 @@ import {
   TriangleAlert,
   Wallet
 } from "lucide-react";
-import type { Account, Category, Operation, RecurringRule } from "../types";
+import type { Account, Category, CreditCard, Deposit, Operation, RecurringRule } from "../types";
 import { RecurringManager } from "./RecurringManager";
 import type { Week } from "../lib/finance";
 import {
@@ -30,8 +30,9 @@ import {
   liquidBalanceAt,
   liquidBalanceSeries,
   liquidWeekFlows,
-  transferFlows
+  technicalEntries
 } from "../lib/accounts";
+import type { TechnicalEntry, TechnicalFlowKind } from "../lib/accounts";
 import { addDaysIso } from "../lib/credit";
 import {
   categoryUsage,
@@ -40,6 +41,8 @@ import {
   getSetting,
   listAccounts,
   listCategories,
+  listCreditCards,
+  listDeposits,
   listOperations,
   listRecurringRules,
   regenerateCardRepayments,
@@ -88,6 +91,25 @@ function pluralOperations(count: number) {
 
 type Mode = "plan" | "fact";
 
+// Строка технической статьи: статья, её вид и привязанные счета.
+type TechLine = {
+  article: Category;
+  kind: "savings" | "credit";
+  accounts: Account[];
+};
+
+function techFlowKind(kind: TechLine["kind"], side: Category["type"]): TechnicalFlowKind {
+  if (kind === "savings") return side === "income" ? "fromDeposit" : "toDeposit";
+  return side === "income" ? "borrowed" : "repay";
+}
+
+const TECH_HINTS: Record<TechnicalFlowKind, string> = {
+  toDeposit: "Пополнение вкладов со свободных денег\nВторая сторона записи: приход на вклад",
+  fromDeposit: "Снятие с вкладов на свободные деньги\nВторая сторона записи: списание с вклада",
+  borrowed: "Заёмные деньги: покупки и снятия по кредиткам\nСама покупка стоит в расходах по своей статье",
+  repay: "Погашение кредиток со свободных денег\nВторая сторона записи: долг по карте уменьшается"
+};
+
 type BudgetTableProps = {
   weeks: Week[];
   onEditYear: () => void;
@@ -99,6 +121,11 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
   // Счёт для создаваемых план-операций: primaryAccountId из настроек, иначе первый.
   const [defaultAccountId, setDefaultAccountId] = useState("");
   const [operations, setOperations] = useState<Operation[]>([]);
+  // Вклады и кредитки: к какой технической статье привязан каждый счёт.
+  const [deposits, setDeposits] = useState<Deposit[]>([]);
+  const [cards, setCards] = useState<CreditCard[]>([]);
+  // Раскрытые технические статьи: ключ `${side}:${articleId}`.
+  const [techOpen, setTechOpen] = useState<Set<string>>(new Set());
   // Статьи, на которых висит регулярное правило (для значка-календарика).
   const [recurringCatIds, setRecurringCatIds] = useState<Set<string>>(new Set());
   const [initialBalance, setInitialBalance] = useState(0);
@@ -163,14 +190,18 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
     setLoading(true);
     setError(null);
     try {
-      const [cats, ops, accounts, primaryId, rules] = await Promise.all([
+      const [cats, ops, accounts, primaryId, rules, depositList, cardList] = await Promise.all([
         listCategories(),
         listOperations(),
         listAccounts(),
         getSetting("primaryAccountId"),
-        listRecurringRules()
+        listRecurringRules(),
+        listDeposits(),
+        listCreditCards()
       ]);
       setOperations(ops);
+      setDeposits(depositList);
+      setCards(cardList);
       setRecurringCatIds(new Set(rules.map((rule) => rule.categoryId)));
       setAccounts(accounts);
       setDefaultAccountId(
@@ -208,8 +239,83 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
     })();
   }, []);
 
-  const incomeCats = useMemo(() => categories.filter((c) => c.type === "income"), [categories]);
-  const expenseCats = useMemo(() => categories.filter((c) => c.type === "expense"), [categories]);
+  // Обычные статьи. Технические («Копилка», «Кредитки») идут отдельными строками.
+  const regularCats = useMemo(() => categories.filter((c) => !c.technical), [categories]);
+  const incomeCats = useMemo(
+    () => regularCats.filter((c) => c.type === "income"),
+    [regularCats]
+  );
+  const expenseCats = useMemo(
+    () => regularCats.filter((c) => c.type === "expense"),
+    [regularCats]
+  );
+
+  // Двойная запись. Каждая техническая статья собирает свои счета: вклады у
+  // «Копилки», карты у «Кредиток». Счёт без явной привязки (вклад, который ещё
+  // не настраивали) уходит в первую статью своего вида.
+  const techLines = useMemo<TechLine[]>(() => {
+    const lines: TechLine[] = [];
+    for (const kind of ["savings", "credit"] as const) {
+      const articles = categories.filter((c) => c.technical === kind);
+      if (articles.length === 0) continue;
+      const group = accountsInGroup(accounts, kind === "savings" ? "deposit" : "credit");
+      const linkedTo = (accountId: string) => {
+        const saved =
+          kind === "savings"
+            ? deposits.find((item) => item.accountId === accountId)?.categoryId
+            : cards.find((item) => item.accountId === accountId)?.categoryId;
+        return articles.find((article) => article.id === saved)?.id ?? articles[0].id;
+      };
+      for (const article of articles) {
+        const linked = group.filter((account) => linkedTo(account.id) === article.id);
+        if (linked.length > 0) lines.push({ article, kind, accounts: linked });
+      }
+    }
+    return lines;
+  }, [categories, accounts, deposits, cards]);
+
+  // Записи технических статей по неделям, отдельно план и факт.
+  const techByWeek = useMemo(
+    () =>
+      weeks.map((week) => ({
+        planned: technicalEntries(accounts, operations, "planned", week.start, week.end),
+        actual: technicalEntries(accounts, operations, "actual", week.start, week.end)
+      })),
+    [accounts, operations, weeks]
+  );
+
+  const techEntriesAt = useCallback(
+    (
+      line: TechLine,
+      side: Category["type"],
+      weekIdx: number,
+      status: Operation["status"],
+      accountId?: string
+    ): TechnicalEntry[] => {
+      const entries = techByWeek[weekIdx]?.[status === "planned" ? "planned" : "actual"] ?? [];
+      const kind = techFlowKind(line.kind, side);
+      const ids = new Set(accountId ? [accountId] : line.accounts.map((account) => account.id));
+      return entries.filter((entry) => entry.kind === kind && ids.has(entry.accountId));
+    },
+    [techByWeek]
+  );
+
+  const techAmount = useCallback(
+    (
+      line: TechLine,
+      side: Category["type"],
+      weekIdx: number,
+      status: Operation["status"],
+      accountId?: string
+    ) =>
+      Math.round(
+        techEntriesAt(line, side, weekIdx, status, accountId).reduce(
+          (sum, entry) => sum + entry.amount,
+          0
+        ) * 100
+      ) / 100,
+    [techEntriesAt]
+  );
 
   const plannedByCell = useMemo(() => {
     const totals = new Map<string, number>();
@@ -283,6 +389,14 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
         planExpense[i] += planAt(i, cat.id);
         factExpense[i] += factAt(i, cat.id);
       }
+      // Двойная запись: технические статьи входят в доходы и расходы, поэтому
+      // «Баланс» недели совпадает с изменением свободных денег.
+      for (const line of techLines) {
+        planIncome[i] += techAmount(line, "income", i, "planned");
+        factIncome[i] += techAmount(line, "income", i, "actual");
+        planExpense[i] += techAmount(line, "expense", i, "planned");
+        factExpense[i] += techAmount(line, "expense", i, "actual");
+      }
     }
 
     const balances = budgetBalances(
@@ -304,49 +418,7 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
       runningPlan: balances.plan,
       runningEffective: balances.effective
     };
-  }, [weeks, incomeCats, expenseCats, planAt, factAt, initialBalance]);
-
-  const depositAccounts = useMemo(() => accountsInGroup(accounts, "deposit"), [accounts]);
-  const creditAccounts = useMemo(() => accountsInGroup(accounts, "credit"), [accounts]);
-
-  // Строки раздела «Переводы»: вклады одной парой строк, кредитки — по карте.
-  type TransferRow =
-    | { key: string; label: string; kind: "toDeposit" }
-    | { key: string; label: string; kind: "fromDeposit" }
-    | { key: string; label: string; kind: "repay"; cardId: string };
-
-  const transferRows = useMemo<TransferRow[]>(() => {
-    const rows: TransferRow[] = [];
-    if (depositAccounts.length > 0) {
-      rows.push({ key: "to-deposit", label: "На депозиты", kind: "toDeposit" });
-      rows.push({ key: "from-deposit", label: "С депозитов", kind: "fromDeposit" });
-    }
-    for (const card of creditAccounts) {
-      rows.push({ key: `repay:${card.id}`, label: `Погашение: ${card.name}`, kind: "repay", cardId: card.id });
-    }
-    return rows;
-  }, [depositAccounts, creditAccounts]);
-
-  // Потоки переводов по неделям, отдельно план и факт.
-  const transferByWeek = useMemo(
-    () =>
-      weeks.map((week) => ({
-        planned: transferFlows(accounts, operations, "planned", week.start, week.end),
-        actual: transferFlows(accounts, operations, "actual", week.start, week.end)
-      })),
-    [accounts, operations, weeks]
-  );
-
-  const transferAt = useCallback(
-    (row: TransferRow, weekIdx: number, status: Operation["status"]) => {
-      const flows = transferByWeek[weekIdx]?.[status === "planned" ? "planned" : "actual"];
-      if (!flows) return 0;
-      if (row.kind === "toDeposit") return flows.toDeposit;
-      if (row.kind === "fromDeposit") return flows.fromDeposit;
-      return flows.repayByCard.get(row.cardId) ?? 0;
-    },
-    [transferByWeek]
-  );
+  }, [weeks, incomeCats, expenseCats, planAt, factAt, initialBalance, techLines, techAmount]);
 
   // Цепочка свободных денег: «Итоговый баланс» и кассовые разрывы считаются
   // по ней, а не по сумме всех счетов.
@@ -616,25 +688,46 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
     );
   };
 
-  // Ячейка раздела «Переводы»: клик открывает перевод с уже выбранными счетами.
-  const openTransfer = (row: TransferRow, weekIdx: number) => {
+  // Ячейка технической статьи: клик открывает запись с уже выбранными счетами.
+  // Вторая сторона двойной записи появляется сама: перевод меняет оба счёта.
+  const openTech = (line: TechLine, side: Category["type"], weekIdx: number, accountId?: string) => {
     const week = weeks[weekIdx];
     if (!week) return;
+    const account = accountId ?? line.accounts[0]?.id ?? "";
     const primary = defaultAccountId;
-    const deposit = depositAccounts[0]?.id ?? "";
-    const source = row.kind === "fromDeposit" ? deposit : primary;
-    const target =
-      row.kind === "toDeposit" ? deposit : row.kind === "fromDeposit" ? primary : row.cardId;
-    if (!source || !target) {
-      setError("Для перевода нужны оба счёта: проверьте основной счёт и счёт вклада.");
+    if (!account || !primary) {
+      setError("Для записи нужен основной счёт в настройках учёта.");
       return;
     }
+    const status = mode === "fact" ? "actual" : "planned";
+    const date = mode === "fact" ? defaultDateInWeek(week, today) : week.start;
     setTransferError(null);
+
+    // Доход «Кредиток» — заёмные деньги, то есть покупка по карте. Это обычный
+    // расход по своей статье, только со счёта кредитки.
+    if (line.kind === "credit" && side === "income") {
+      setTransferDraft({
+        id: newId("op"),
+        date,
+        type: "expense",
+        status,
+        categoryId: null,
+        accountId: account,
+        amount: 0,
+        description: ""
+      });
+      return;
+    }
+
+    // «Копилка»: расход — со свободных денег на вклад, доход — обратно.
+    // «Кредитки», расход — погашение карты со свободных денег.
+    const [source, target] =
+      line.kind === "savings" && side === "income" ? [account, primary] : [primary, account];
     setTransferDraft({
       id: newId("op"),
-      date: mode === "fact" ? defaultDateInWeek(week, today) : week.start,
+      date,
       type: "transfer",
-      status: mode === "fact" ? "actual" : "planned",
+      status,
       categoryId: null,
       accountId: source,
       amount: 0,
@@ -643,6 +736,15 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
       targetAccountId: target,
       transferId: null
     });
+  };
+
+  // Подсказка ячейки: из каких записей сложилась сумма, по датам и счетам.
+  const techTooltip = (entries: TechnicalEntry[]) => {
+    if (entries.length === 0) return null;
+    const nameOf = (id: string) => accounts.find((account) => account.id === id)?.name ?? "Счёт";
+    return entries
+      .map((entry) => `${shortDate(entry.date)} · ${nameOf(entry.accountId)}: ${money(entry.amount)}`)
+      .join("\n");
   };
 
   const handleSaveTransfer = async (operation: Operation) => {
@@ -656,23 +758,89 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
     }
   };
 
-  const transferCell = (row: TransferRow, globalIdx: number) => {
-    const plan = transferAt(row, globalIdx, "planned");
-    const fact = transferAt(row, globalIdx, "actual");
-    const value = mode === "plan" ? plan : fact;
+  const techCell = (
+    line: TechLine,
+    side: Category["type"],
+    globalIdx: number,
+    accountId?: string
+  ) => {
+    const plan = techAmount(line, side, globalIdx, "planned", accountId);
+    const fact = techAmount(line, side, globalIdx, "actual", accountId);
+    const entries = techEntriesAt(
+      line,
+      side,
+      globalIdx,
+      mode === "plan" ? "planned" : "actual",
+      accountId
+    );
+    const cellTip = techTooltip(entries);
     return (
       <button
         type="button"
         className="budget-entry-cell"
-        aria-label={`${row.label}, ${shortDate(weeks[globalIdx].start)}`}
-        onClick={() => openTransfer(row, globalIdx)}
+        aria-label={`${line.article.name}, ${side === "income" ? "доход" : "расход"}, ${shortDate(
+          weeks[globalIdx].start
+        )}`}
+        onMouseEnter={(event) => showTip(event, cellTip)}
+        onMouseLeave={hideTip}
+        onClick={() => openTech(line, side, globalIdx, accountId)}
       >
-        {value ? money(value) : mode === "fact" && plan ? (
-          <span className="budget-ghost">{money(plan)}</span>
-        ) : (
-          dash
-        )}
+        {mode === "plan" ? (plan ? money(plan) : dash) : factWithDelta(fact, plan, side)}
       </button>
+    );
+  };
+
+  // Строка технической статьи и раскрывающиеся под ней строки по счетам.
+  const techRows = (line: TechLine, side: Category["type"]) => {
+    const key = `${side}:${line.article.id}`;
+    const open = techOpen.has(key);
+    const hint = TECH_HINTS[techFlowKind(line.kind, side)];
+    return (
+      <Fragment key={key}>
+        <tr className="budget-row--tech">
+          <td>
+            <span className="budget-cat-cell">
+              <button
+                type="button"
+                className="budget-tech-toggle"
+                aria-expanded={open}
+                aria-label={`${open ? "Свернуть" : "Развернуть"} ${line.article.name}`}
+                onClick={() =>
+                  setTechOpen((current) => {
+                    const next = new Set(current);
+                    if (next.has(key)) next.delete(key);
+                    else next.add(key);
+                    return next;
+                  })
+                }
+              >
+                {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                {line.article.name}
+              </button>
+              <span
+                className="budget-cat-recurring"
+                aria-label={hint}
+                onMouseEnter={(event) => showTip(event, hint)}
+                onMouseLeave={hideTip}
+              >
+                <ArrowLeftRight size={14} />
+              </span>
+            </span>
+          </td>
+          {pageWeeks.map((_, i) => weekTd(pageStart + i, techCell(line, side, pageStart + i)))}
+        </tr>
+        {open &&
+          line.accounts.map((account) => (
+            <tr key={`${key}:${account.id}`} className="budget-row--tech-sub">
+              <td>
+                <span className="budget-cat-cell">{account.name}</span>
+              </td>
+              {pageWeeks.map((_, i) =>
+                weekTd(pageStart + i, techCell(line, side, pageStart + i, account.id))
+              )}
+            </tr>
+          ))}
+      </Fragment>
     );
   };
 
@@ -1071,6 +1239,8 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
                 </tr>
               ))}
 
+            {!collapsed.income && techLines.map((line) => techRows(line, "income"))}
+
             <tr className="budget-row--total">
               <td>Баланс</td>
               {pageWeeks.map((_, i) => weekTd(pageStart + i, netValue(pageStart + i)))}
@@ -1125,47 +1295,7 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
                 </tr>
               ))}
 
-            {transferRows.length > 0 && (
-              <tr className="budget-row--group">
-                <td>
-                  <span className="budget-group-cell">
-                    <button
-                      type="button"
-                      className="budget-group-toggle"
-                      aria-label={collapsed.transfers ? "Развернуть переводы" : "Свернуть переводы"}
-                      onClick={() => setCollapsed((c) => ({ ...c, transfers: !c.transfers }))}
-                    >
-                      {collapsed.transfers ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-                    </button>
-                    Переводы
-                    <span
-                      className="budget-cat-recurring"
-                      aria-label="Переводы между своими счетами не доход и не расход, но меняют свободные деньги"
-                      onMouseEnter={(event) =>
-                        showTip(
-                          event,
-                          "Переводы между своими счетами\nНе доход и не расход, но меняют свободные деньги"
-                        )
-                      }
-                      onMouseLeave={hideTip}
-                    >
-                      <ArrowLeftRight size={14} />
-                    </span>
-                  </span>
-                </td>
-                {pageWeeks.map((_, i) => weekTd(pageStart + i, dash))}
-              </tr>
-            )}
-
-            {!collapsed.transfers &&
-              transferRows.map((row) => (
-                <tr key={row.key}>
-                  <td>
-                    <span className="budget-cat-cell">{row.label}</span>
-                  </td>
-                  {pageWeeks.map((_, i) => weekTd(pageStart + i, transferCell(row, pageStart + i)))}
-                </tr>
-              ))}
+            {!collapsed.expense && techLines.map((line) => techRows(line, "expense"))}
 
             <tr className="budget-row--total">
               <td>
@@ -1235,7 +1365,7 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
       {editingOperation !== null && (
         <OperationForm
           accounts={accounts}
-          categories={categories}
+          categories={regularCats}
           initial={editingOperation}
           onSave={handleSaveEdited}
           onDelete={handleDeleteEdited}
@@ -1247,9 +1377,9 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
       {transferDraft !== null && (
         <OperationForm
           accounts={accounts}
-          categories={categories}
+          categories={regularCats}
           initial={transferDraft}
-          title="Новый перевод"
+          title={transferDraft.type === "transfer" ? "Новый перевод" : "Покупка по кредитке"}
           canDelete={false}
           onSave={handleSaveTransfer}
           onDelete={() => setTransferDraft(null)}
@@ -1261,7 +1391,7 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
       {operationContext !== null && (
         <OperationPopover
           accounts={accounts}
-          categories={categories}
+          categories={regularCats}
           initialCategoryId={operationContext.categoryId}
           initialDate={operationContext.date}
           defaultAccountId={defaultAccountId}

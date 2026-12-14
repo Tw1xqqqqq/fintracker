@@ -1,6 +1,23 @@
 import { FormEvent, useState } from "react";
 import { Trash2, X } from "lucide-react";
-import type { Category } from "../types";
+import type { Category, TechnicalKind } from "../types";
+
+// Вид статьи в форме: обычный доход или расход либо техническая статья.
+type Kind = Category["type"] | TechnicalKind;
+
+const KIND_OPTIONS: { value: Kind; label: string }[] = [
+  { value: "expense", label: "Расход" },
+  { value: "income", label: "Доход" },
+  { value: "savings", label: "Копилка" },
+  { value: "credit", label: "Кредитки" }
+];
+
+const KIND_HINTS: Partial<Record<Kind, string>> = {
+  savings:
+    "Техническая статья для вкладов: пополнение вклада идёт в расход, снятие в доход.",
+  credit:
+    "Техническая статья для кредиток: покупки по карте идут в доход как заёмные деньги, погашение в расход."
+};
 import { newId } from "../lib/dates";
 
 type CategoryFormProps = {
@@ -21,7 +38,9 @@ export function CategoryForm({
   onCancel
 }: CategoryFormProps) {
   const [name, setName] = useState(initial?.name ?? "");
-  const [type, setType] = useState<Category["type"]>(initial?.type ?? defaultType ?? "expense");
+  const [kind, setKind] = useState<Kind>(
+    initial?.technical ?? initial?.type ?? defaultType ?? "expense"
+  );
   const color = initial?.color ?? "#171717";
 
   const isValid = name.trim() !== "";
@@ -32,8 +51,9 @@ export function CategoryForm({
     onSave({
       id: initial?.id ?? newId("cat"),
       name: name.trim(),
-      type,
-      color
+      type: kind === "income" ? "income" : "expense",
+      color,
+      technical: kind === "savings" || kind === "credit" ? kind : null
     });
   };
 
@@ -57,31 +77,23 @@ export function CategoryForm({
 
         <form className="category-form" onSubmit={handleSubmit}>
           <div className="category-type-switch">
-            <button
-              type="button"
-              className={
-                type === "expense"
-                  ? "category-type-option category-type-option--active"
-                  : "category-type-option"
-              }
-              aria-pressed={type === "expense"}
-              onClick={() => setType("expense")}
-            >
-              Расход
-            </button>
-            <button
-              type="button"
-              className={
-                type === "income"
-                  ? "category-type-option category-type-option--active"
-                  : "category-type-option"
-              }
-              aria-pressed={type === "income"}
-              onClick={() => setType("income")}
-            >
-              Доход
-            </button>
+            {KIND_OPTIONS.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                className={
+                  kind === option.value
+                    ? "category-type-option category-type-option--active"
+                    : "category-type-option"
+                }
+                aria-pressed={kind === option.value}
+                onClick={() => setKind(option.value)}
+              >
+                {option.label}
+              </button>
+            ))}
           </div>
+          {KIND_HINTS[kind] && <p className="panel-lead category-kind-hint">{KIND_HINTS[kind]}</p>}
 
           <label className="field category-field">
             <span>Название статьи</span>

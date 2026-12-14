@@ -55,7 +55,7 @@ export function ImportScreen() {
       try {
         const [accs, cats, primaryId] = await Promise.all([
           listAccounts(),
-          listCategories(),
+          listCategories().then((list) => list.filter((c) => !c.technical)),
           getSetting("primaryAccountId")
         ]);
         setAccounts(accs);
@@ -150,7 +150,10 @@ export function ImportScreen() {
     setExportMessage(null);
     setError(null);
     try {
-      const [ops, cats] = await Promise.all([listOperations(), listCategories()]);
+      const [ops, cats] = await Promise.all([
+        listOperations(),
+        listCategories().then((list) => list.filter((c) => !c.technical))
+      ]);
       if (ops.length === 0) {
         setExportMessage("Операций пока нет — экспортировать нечего.");
         return;

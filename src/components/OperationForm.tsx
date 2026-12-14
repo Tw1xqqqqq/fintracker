@@ -44,7 +44,9 @@ export function OperationForm({
   const [description, setDescription] = useState(initial?.description ?? "");
 
   const availableCategories = useMemo(
-    () => (type === "transfer" ? [] : categories.filter((c) => c.type === type)),
+    // Технические статьи заполняются переводами, вручную на них не пишут.
+    () =>
+      type === "transfer" ? [] : categories.filter((c) => !c.technical && c.type === type),
     [categories, type]
   );
 

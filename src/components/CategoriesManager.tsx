@@ -35,8 +35,15 @@ export function CategoriesManager() {
     void reload();
   }, []);
 
-  const income = useMemo(() => categories.filter((c) => c.type === "income"), [categories]);
-  const expense = useMemo(() => categories.filter((c) => c.type === "expense"), [categories]);
+  const income = useMemo(
+    () => categories.filter((c) => !c.technical && c.type === "income"),
+    [categories]
+  );
+  const expense = useMemo(
+    () => categories.filter((c) => !c.technical && c.type === "expense"),
+    [categories]
+  );
+  const technical = useMemo(() => categories.filter((c) => c.technical), [categories]);
 
   const openNew = () => {
     setEditing(null);
@@ -87,6 +94,11 @@ export function CategoriesManager() {
               <button type="button" className="cat-item" onClick={() => openEdit(category)}>
                 <span className="cat-swatch" style={{ background: category.color }} />
                 <span className="cat-name">{category.name}</span>
+                {category.technical && (
+                  <span className="cat-kind">
+                    {category.technical === "savings" ? "вклады" : "кредитки"}
+                  </span>
+                )}
               </button>
             </li>
           ))}
@@ -124,6 +136,7 @@ export function CategoriesManager() {
         <div className="cat-groups">
           {renderGroup("Доходы", income)}
           {renderGroup("Расходы", expense)}
+          {renderGroup("Технические статьи", technical)}
         </div>
       )}
 

@@ -1,6 +1,7 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { Trash2, X } from "lucide-react";
-import type { Account, CreditCard } from "../types";
+import type { Account, Category, CreditCard } from "../types";
+import { listCategories } from "../lib/repository";
 import { newId } from "../lib/dates";
 
 export const DEFAULT_PAYMENT_DAYS = 20;
@@ -24,6 +25,21 @@ export function CreditCardForm({ account, card, error, onSave, onDelete, onCance
   const [paymentDays, setPaymentDays] = useState(String(card?.paymentDays ?? DEFAULT_PAYMENT_DAYS));
   const [bufferDays, setBufferDays] = useState(String(card?.repayBufferDays ?? DEFAULT_BUFFER_DAYS));
   const [startDebt, setStartDebt] = useState(account ? String(Math.max(0, -account.balance)) : "0");
+  // Статья «Кредитки», с которой связана карта (двойная запись).
+  const [articles, setArticles] = useState<Category[]>([]);
+  const [categoryId, setCategoryId] = useState(card?.categoryId ?? "");
+
+  useEffect(() => {
+    void listCategories()
+      .then((list) => {
+        const credit = list.filter((item) => item.technical === "credit");
+        setArticles(credit);
+        setCategoryId((current) =>
+          credit.some((item) => item.id === current) ? current : credit[0]?.id ?? ""
+        );
+      })
+      .catch(() => setArticles([]));
+  }, []);
 
   const nLimit = Number(limit);
   const nDay = Number(statementDay);
@@ -57,7 +73,8 @@ export function CreditCardForm({ account, card, error, onSave, onDelete, onCance
         creditLimit: nLimit,
         statementDay: nDay,
         paymentDays: nPayment,
-        repayBufferDays: nBuffer
+        repayBufferDays: nBuffer,
+        categoryId: categoryId || null
       }
     );
   };
@@ -73,6 +90,21 @@ export function CreditCardForm({ account, card, error, onSave, onDelete, onCance
         </header>
 
         <form className="op-form" onSubmit={handleSubmit}>
+          <label className="field">
+            <span>Статья в бюджете</span>
+            <select
+              value={categoryId}
+              onChange={(e) => setCategoryId(e.target.value)}
+              disabled={articles.length === 0}
+              title="Покупки по карте идут в доход этой статьи как заёмные деньги, погашение в расход"
+            >
+              {articles.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="field">
             <span>Название</span>
             <input

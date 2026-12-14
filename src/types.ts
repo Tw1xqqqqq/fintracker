@@ -17,6 +17,7 @@ export interface CreditCard {
   statementDay: number; // день выписки, 1–31 (31 в коротком месяце — последний день)
   paymentDays: number; // платёжный период: дней от выписки до даты платежа
   repayBufferDays: number; // за сколько дней до даты платежа планировать погашение
+  categoryId?: string | null; // техническая статья «Кредитки», с которой связана карта
 }
 
 export type Capitalization = "none" | "monthly" | "end";
@@ -29,14 +30,20 @@ export interface Deposit {
   openDate: string;
   closeDate: string | null; // null — вклад без срока
   capitalization: Capitalization;
-  planInterest: boolean; // добавлять ожидаемые проценты в «План» как доход
+  planInterest: boolean; // устарело: проценты в доходы плана больше не попадают
+  categoryId?: string | null; // техническая статья «Копилка», с которой связан вклад
 }
+
+// Техническая статья двойной записи: «Копилка» связывает вклады, «Кредитки»
+// связывают кредитные карты. Стоит и в доходах, и в расходах бюджета.
+export type TechnicalKind = "savings" | "credit";
 
 export interface Category {
   id: string;
   name: string;
   type: Exclude<OperationType, "transfer">;
   color: string;
+  technical?: TechnicalKind | null; // null — обычная статья
 }
 
 export interface Operation {

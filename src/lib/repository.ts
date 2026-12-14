@@ -73,7 +73,13 @@ export async function listAccounts(): Promise<Account[]> {
 
 export async function listCategories(): Promise<Category[]> {
   const db = await openDatabase();
-  return db.select<Category[]>("SELECT id, name, type, color FROM categories ORDER BY name");
+  const rows = await db.select<(Category & { technical: string | null })[]>(
+    "SELECT id, name, type, color, technical FROM categories ORDER BY name"
+  );
+  return rows.map((row) => ({
+    ...row,
+    technical: row.technical === "savings" || row.technical === "credit" ? row.technical : null
+  }));
 }
 
 export async function listOperations(): Promise<Operation[]> {
@@ -230,12 +236,13 @@ type CreditCardRow = {
   statement_day: number;
   payment_days: number;
   repay_buffer_days: number;
+  category_id: string | null;
 };
 
 export async function listCreditCards(): Promise<CreditCard[]> {
   const db = await openDatabase();
   const rows = await db.select<CreditCardRow[]>(
-    `SELECT account_id, credit_limit, statement_day, payment_days, repay_buffer_days
+    `SELECT account_id, credit_limit, statement_day, payment_days, repay_buffer_days, category_id
        FROM credit_cards`
   );
   return rows.map((row) => ({
@@ -243,7 +250,8 @@ export async function listCreditCards(): Promise<CreditCard[]> {
     creditLimit: row.credit_limit,
     statementDay: row.statement_day,
     paymentDays: row.payment_days,
-    repayBufferDays: row.repay_buffer_days
+    repayBufferDays: row.repay_buffer_days,
+    categoryId: row.category_id
   }));
 }
 
@@ -251,9 +259,16 @@ export async function upsertCreditCard(card: CreditCard): Promise<void> {
   const db = await openDatabase();
   await db.execute(
     `INSERT OR REPLACE INTO credit_cards
-       (account_id, credit_limit, statement_day, payment_days, repay_buffer_days)
-     VALUES ($1, $2, $3, $4, $5)`,
-    [card.accountId, card.creditLimit, card.statementDay, card.paymentDays, card.repayBufferDays]
+       (account_id, credit_limit, statement_day, payment_days, repay_buffer_days, category_id)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [
+      card.accountId,
+      card.creditLimit,
+      card.statementDay,
+      card.paymentDays,
+      card.repayBufferDays,
+      card.categoryId ?? null
+    ]
   );
 }
 
@@ -269,12 +284,13 @@ type DepositRow = {
   close_date: string | null;
   capitalization: Deposit["capitalization"];
   plan_interest: number;
+  category_id: string | null;
 };
 
 export async function listDeposits(): Promise<Deposit[]> {
   const db = await openDatabase();
   const rows = await db.select<DepositRow[]>(
-    `SELECT account_id, rate, open_date, close_date, capitalization, plan_interest
+    `SELECT account_id, rate, open_date, close_date, capitalization, plan_interest, category_id
        FROM deposits`
   );
   return rows.map((row) => ({
@@ -283,7 +299,8 @@ export async function listDeposits(): Promise<Deposit[]> {
     openDate: row.open_date,
     closeDate: row.close_date,
     capitalization: row.capitalization,
-    planInterest: row.plan_interest === 1
+    planInterest: row.plan_interest === 1,
+    categoryId: row.category_id
   }));
 }
 
@@ -291,15 +308,16 @@ export async function upsertDeposit(deposit: Deposit): Promise<void> {
   const db = await openDatabase();
   await db.execute(
     `INSERT OR REPLACE INTO deposits
-       (account_id, rate, open_date, close_date, capitalization, plan_interest)
-     VALUES ($1, $2, $3, $4, $5, $6)`,
+       (account_id, rate, open_date, close_date, capitalization, plan_interest, category_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
     [
       deposit.accountId,
       deposit.rate,
       deposit.openDate,
       deposit.closeDate,
       deposit.capitalization,
-      deposit.planInterest ? 1 : 0
+      deposit.planInterest ? 1 : 0,
+      deposit.categoryId ?? null
     ]
   );
 }
@@ -312,8 +330,8 @@ export async function deleteDeposit(accountId: string): Promise<void> {
 export async function upsertCategory(category: Category): Promise<void> {
   const db = await openDatabase();
   await db.execute(
-    "INSERT OR REPLACE INTO categories (id, name, type, color) VALUES ($1, $2, $3, $4)",
-    [category.id, category.name, category.type, category.color]
+    "INSERT OR REPLACE INTO categories (id, name, type, color, technical) VALUES ($1, $2, $3, $4, $5)",
+    [category.id, category.name, category.type, category.color, category.technical ?? null]
   );
 }
 
@@ -325,12 +343,14 @@ export async function deleteCategory(id: string): Promise<void> {
 // Сколько операций и регулярных правил ссылается на статью.
 export async function categoryUsage(id: string): Promise<Usage> {
   const db = await openDatabase();
-  const [{ operations, rules }] = await db.select<Usage[]>(
+  const [{ operations, rules, links }] = await db.select<Required<Usage>[]>(
     `SELECT (SELECT COUNT(*) FROM operations WHERE category_id = $1) AS operations,
-            (SELECT COUNT(*) FROM recurring_rules WHERE category_id = $1) AS rules`,
+            (SELECT COUNT(*) FROM recurring_rules WHERE category_id = $1) AS rules,
+            (SELECT COUNT(*) FROM deposits WHERE category_id = $1)
+              + (SELECT COUNT(*) FROM credit_cards WHERE category_id = $1) AS links`,
     [id]
   );
-  return { operations, rules };
+  return { operations, rules, links };
 }
 
 export async function upsertAccount(account: Account): Promise<void> {

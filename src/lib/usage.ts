@@ -4,6 +4,7 @@
 export interface Usage {
   operations: number;
   rules: number;
+  links?: number; // вклады и кредитки, привязанные к технической статье
 }
 
 // «в 1 операции», «в 3 операциях»; «в 1 правиле», «в 2 правилах».
@@ -17,6 +18,9 @@ export function deleteBlockedMessage(subject: "Статья" | "Счёт", usage
   if (usage.operations > 0) parts.push(inCount(usage.operations, "операции", "операциях"));
   if (usage.rules > 0) {
     parts.push(inCount(usage.rules, "регулярном правиле", "регулярных правилах"));
+  }
+  if ((usage.links ?? 0) > 0) {
+    parts.push(inCount(usage.links ?? 0, "вкладе или кредитке", "вкладах и кредитках"));
   }
   if (parts.length === 0) return null;
   return `${subject} используется в ${parts.join(" и ")} — удаление недоступно.`;

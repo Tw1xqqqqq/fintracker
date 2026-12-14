@@ -1621,6 +1621,43 @@ h1 {
   color: var(--expense);
 }
 
+/* Технические статьи двойной записи */
+.cat-kind {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted, #6b7280);
+}
+
+.category-kind-hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+
+.budget-row--tech td {
+  background-color: #f5f3ff;
+}
+
+.budget-row--tech-sub td {
+  background-color: #faf9ff;
+}
+
+.budget-row--tech-sub .budget-cat-cell {
+  padding-left: 22px;
+  color: var(--muted, #6b7280);
+}
+
+.budget-tech-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
 /* Регулярные платежи: раскрывающийся раздел под таблицей бюджета */
 .rec-section .panel-head {
   margin-bottom: 0;

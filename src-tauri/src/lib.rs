@@ -248,6 +248,27 @@ fn migrations() -> Vec<Migration> {
                 SELECT 'fyEnd', value FROM settings WHERE key = 'endDate';
         ",
         kind: MigrationKind::Up,
+    },
+    // Двойная запись (замечание куратора 14.12): технические статьи «Копилка»
+    // для вкладов и «Кредитки» для кредиток. Пополнение вклада становится
+    // расходом по статье, снятие — доходом. Каждый вклад и каждая кредитка
+    // привязаны к своей технической статье; название статьи пользователь
+    // может поменять.
+    Migration {
+        version: 14,
+        description: "technical_articles",
+        sql: "
+            ALTER TABLE categories ADD COLUMN technical TEXT;
+            ALTER TABLE deposits ADD COLUMN category_id TEXT REFERENCES categories(id);
+            ALTER TABLE credit_cards ADD COLUMN category_id TEXT REFERENCES categories(id);
+            INSERT OR IGNORE INTO categories (id, name, type, color, technical)
+                VALUES ('tech-savings', 'Копилка', 'expense', '#0b7285', 'savings');
+            INSERT OR IGNORE INTO categories (id, name, type, color, technical)
+                VALUES ('tech-credit', 'Кредитки', 'expense', '#9c36b5', 'credit');
+            UPDATE deposits SET category_id = 'tech-savings' WHERE category_id IS NULL;
+            UPDATE credit_cards SET category_id = 'tech-credit' WHERE category_id IS NULL;
+        ",
+        kind: MigrationKind::Up,
     }]
 }
 

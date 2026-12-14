@@ -65,7 +65,7 @@ export function RecurringForm({
   const [recurrenceDialogOpen, setRecurrenceDialogOpen] = useState(false);
 
   const availableCategories = useMemo(
-    () => categories.filter((c) => c.type === type),
+    () => categories.filter((c) => !c.technical && c.type === type),
     [categories, type]
   );
   const effectiveCategoryId = availableCategories.some((c) => c.id === categoryId)

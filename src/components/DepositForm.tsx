@@ -1,6 +1,7 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { Trash2, X } from "lucide-react";
-import type { Account, Capitalization, Deposit } from "../types";
+import type { Account, Capitalization, Category, Deposit } from "../types";
+import { listCategories } from "../lib/repository";
 import { newId, todayIso } from "../lib/dates";
 
 export const DEFAULT_CAPITALIZATION: Capitalization = "monthly";
@@ -38,6 +39,21 @@ export function DepositForm({
     deposit?.capitalization ?? DEFAULT_CAPITALIZATION
   );
   const [touched, setTouched] = useState(false);
+  // Статья «Копилка», с которой связан вклад (двойная запись).
+  const [articles, setArticles] = useState<Category[]>([]);
+  const [categoryId, setCategoryId] = useState(deposit?.categoryId ?? "");
+
+  useEffect(() => {
+    void listCategories()
+      .then((list) => {
+        const savings = list.filter((item) => item.technical === "savings");
+        setArticles(savings);
+        setCategoryId((current) =>
+          savings.some((item) => item.id === current) ? current : savings[0]?.id ?? ""
+        );
+      })
+      .catch(() => setArticles([]));
+  }, []);
 
   const nAmount = Number(amount);
   const nRate = Number(rate);
@@ -66,7 +82,8 @@ export function DepositForm({
         closeDate: closeDate === "" ? null : closeDate,
         capitalization,
         // Проценты в доходы плана больше не попадают (замечание куратора).
-        planInterest: false
+        planInterest: false,
+        categoryId: categoryId || null
       }
     );
   };
@@ -128,6 +145,21 @@ export function DepositForm({
                 min={openDate}
                 onChange={(e) => setCloseDate(e.target.value)}
               />
+            </label>
+            <label className="field">
+              <span>Статья в бюджете</span>
+              <select
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
+                disabled={articles.length === 0}
+                title="Пополнения вклада идут в расход этой статьи, снятия в доход"
+              >
+                {articles.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
             </label>
             <label className="field">
               <span>Капитализация</span>

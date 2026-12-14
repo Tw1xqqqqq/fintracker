@@ -10,6 +10,7 @@ import {
   liquidBalanceSeries,
   liquidWeekFlows,
   operationTouchesAccount,
+  technicalFlows,
   transferFlows
 } from "./accounts";
 
@@ -187,6 +188,62 @@ describe("transferFlows", () => {
     const flows = transferFlows(accounts, transfer("main", "cash", 1000), "actual", "2026-11-01", "2026-11-30");
     expect(flows).toMatchObject({ toDeposit: 0, fromDeposit: 0 });
     expect(flows.repayByCard.size).toBe(0);
+  });
+});
+
+describe("technicalFlows: двойная запись по вкладам и кредиткам", () => {
+  const range = ["2026-11-01", "2026-11-30"] as const;
+
+  it("пополнение вклада — расход «Копилки», снятие — доход, по каждому вкладу", () => {
+    const operations = [...transfer("main", "dep", 20000), ...transfer("dep", "cash", 5000)];
+    const flows = technicalFlows(accounts, operations, "actual", ...range);
+    expect(flows.toDeposit.get("dep")).toBe(20000);
+    expect(flows.fromDeposit.get("dep")).toBe(5000);
+  });
+
+  it("покупка по кредитке — заёмные деньги, погашение — расход «Кредиток»", () => {
+    const operations = [
+      op({ accountId: "cc", amount: 3000 }),
+      op({ accountId: "cc", amount: 1500 }),
+      ...transfer("main", "cc", 4500)
+    ];
+    const flows = technicalFlows(accounts, operations, "actual", ...range);
+    expect(flows.borrowed.get("cc")).toBe(4500);
+    expect(flows.repay.get("cc")).toBe(4500);
+  });
+
+  it("снятие наличных с кредитки тоже заёмные деньги", () => {
+    const flows = technicalFlows(accounts, transfer("cc", "cash", 2000), "actual", ...range);
+    expect(flows.borrowed.get("cc")).toBe(2000);
+  });
+
+  it("покупки по дебетовой карте и переводы между своими счетами не трогает", () => {
+    const operations = [op({ accountId: "main", amount: 700 }), ...transfer("main", "cash", 1000)];
+    const flows = technicalFlows(accounts, operations, "actual", ...range);
+    expect(flows.borrowed.size + flows.repay.size + flows.toDeposit.size).toBe(0);
+  });
+
+  it("недельный «Баланс» совпадает с изменением свободных денег", () => {
+    const operations = [
+      op({ accountId: "main", amount: 50000, type: "income", categoryId: "salary" }),
+      op({ accountId: "cc", amount: 3000 }), // покупка в кредит
+      op({ accountId: "main", amount: 800 }),
+      ...transfer("main", "dep", 10000),
+      ...transfer("dep", "main", 2000),
+      ...transfer("main", "cc", 1000)
+    ];
+    const tech = technicalFlows(accounts, operations, "actual", ...range);
+    const sum = (map: Map<string, number>) => Array.from(map.values()).reduce((a, b) => a + b, 0);
+    const regularIncome = 50000;
+    const regularExpense = 3000 + 800;
+    const balance =
+      regularIncome + sum(tech.fromDeposit) + sum(tech.borrowed) -
+      (regularExpense + sum(tech.toDeposit) + sum(tech.repay));
+
+    const [flow] = liquidWeekFlows(accounts, operations, [{ start: range[0], end: range[1] }]);
+    const liquidChange = flow.incomeActual - flow.expenseActual - flow.transferOutActual;
+    expect(balance).toBe(liquidChange);
+    expect(balance).toBe(50000 - 800 - 10000 + 2000 - 1000);
   });
 });
 

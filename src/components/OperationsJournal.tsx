@@ -140,7 +140,7 @@ export function OperationsJournal() {
       const [ops, accs, cats, startDate, endDate] = await Promise.all([
         listOperations(),
         listAccounts(),
-        listCategories(),
+        listCategories().then((list) => list.filter((c) => !c.technical)),
         // CORE-4: недели строятся по финансовому году, не по началу учёта.
         getSetting("fyStart"),
         getSetting("fyEnd")
