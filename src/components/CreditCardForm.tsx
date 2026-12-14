@@ -3,9 +3,7 @@ import { Trash2, X } from "lucide-react";
 import type { Account, Category, CreditCard } from "../types";
 import { listCategories } from "../lib/repository";
 import { newId } from "../lib/dates";
-
-export const DEFAULT_PAYMENT_DAYS = 20;
-export const DEFAULT_BUFFER_DAYS = 3;
+import { DEFAULT_GRACE_DAYS } from "../lib/credit";
 
 type CreditCardFormProps = {
   account: Account | null;
@@ -17,13 +15,11 @@ type CreditCardFormProps = {
 };
 
 // Кредитка = счёт типа credit (долг — отрицательный стартовый баланс) +
-// настройки льготного периода по расчётному периоду.
+// беспроцентный период в днях (замечание куратора 14.12, пункты 8 и 9).
 export function CreditCardForm({ account, card, error, onSave, onDelete, onCancel }: CreditCardFormProps) {
   const [name, setName] = useState(account?.name ?? "");
   const [limit, setLimit] = useState(card ? String(card.creditLimit) : "");
-  const [statementDay, setStatementDay] = useState(card ? String(card.statementDay) : "");
-  const [paymentDays, setPaymentDays] = useState(String(card?.paymentDays ?? DEFAULT_PAYMENT_DAYS));
-  const [bufferDays, setBufferDays] = useState(String(card?.repayBufferDays ?? DEFAULT_BUFFER_DAYS));
+  const [graceDays, setGraceDays] = useState(String(card?.graceDays ?? DEFAULT_GRACE_DAYS));
   const [startDebt, setStartDebt] = useState(account ? String(Math.max(0, -account.balance)) : "0");
   // Статья «Кредитки», с которой связана карта (двойная запись).
   const [articles, setArticles] = useState<Category[]>([]);
@@ -42,20 +38,14 @@ export function CreditCardForm({ account, card, error, onSave, onDelete, onCance
   }, []);
 
   const nLimit = Number(limit);
-  const nDay = Number(statementDay);
-  const nPayment = Number(paymentDays);
-  const nBuffer = Number(bufferDays);
+  const nGrace = Number(graceDays);
   const nDebt = Number(startDebt);
 
   const problems: string[] = [];
   if (name.trim() === "") problems.push("Укажите название карты.");
   if (!(nLimit >= 0) || limit === "") problems.push("Лимит — неотрицательное число.");
-  if (!Number.isInteger(nDay) || nDay < 1 || nDay > 31) problems.push("День выписки — от 1 до 31.");
-  if (!Number.isInteger(nPayment) || nPayment < 1 || nPayment > 60) {
-    problems.push("Платёжный период — от 1 до 60 дней.");
-  }
-  if (!Number.isInteger(nBuffer) || nBuffer < 0 || nBuffer >= nPayment) {
-    problems.push("Буфер — от 0 дней и меньше платёжного периода.");
+  if (!Number.isInteger(nGrace) || nGrace < 1 || nGrace > 365) {
+    problems.push("Беспроцентный период — целое число дней от 1 до 365.");
   }
   if (!(nDebt >= 0)) problems.push("Долг — неотрицательное число.");
   const isValid = problems.length === 0;
@@ -71,9 +61,7 @@ export function CreditCardForm({ account, card, error, onSave, onDelete, onCance
       {
         accountId,
         creditLimit: nLimit,
-        statementDay: nDay,
-        paymentDays: nPayment,
-        repayBufferDays: nBuffer,
+        graceDays: nGrace,
         categoryId: categoryId || null
       }
     );
@@ -132,40 +120,20 @@ export function CreditCardForm({ account, card, error, onSave, onDelete, onCance
               />
             </label>
             <label className="field">
-              <span>День выписки (число месяца)</span>
+              <span>Беспроцентный период, дней</span>
               <input
                 type="number"
                 min="1"
-                max="31"
-                value={statementDay}
-                onChange={(e) => setStatementDay(e.target.value)}
-                placeholder="1–31"
-              />
-            </label>
-            <label className="field">
-              <span>Платёжный период, дней</span>
-              <input
-                type="number"
-                min="1"
-                max="60"
-                value={paymentDays}
-                onChange={(e) => setPaymentDays(e.target.value)}
-              />
-            </label>
-            <label className="field">
-              <span>Планировать погашение за, дней</span>
-              <input
-                type="number"
-                min="0"
-                value={bufferDays}
-                onChange={(e) => setBufferDays(e.target.value)}
+                max="365"
+                value={graceDays}
+                onChange={(e) => setGraceDays(e.target.value)}
               />
             </label>
           </div>
 
           <p className="panel-lead">
-            Покупки до дня выписки включительно попадают в выписку. Долг по выписке нужно погасить
-            за платёжный период — тогда проценты не начисляются.
+            Дата погашения каждой траты считается как дата траты плюс беспроцентный период. Её можно
+            поправить при вводе траты. Сумма к погашению сама встаёт в план бюджета на эту дату.
           </p>
 
           {touched && !isValid && <p className="error-text">{problems[0]}</p>}

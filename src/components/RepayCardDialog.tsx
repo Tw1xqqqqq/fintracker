@@ -74,8 +74,8 @@ export function RepayCardDialog({
       categoryId: null,
       accountId: source.id,
       amount: nAmount,
-      description: initial.statementDate
-        ? `Погашение выписки от ${shortDate(initial.statementDate)}`
+      description: initial.dueDate
+        ? `Погашение кредитки до ${shortDate(initial.dueDate)}`
         : "Погашение кредитки",
       sourceAccountId: source.id,
       targetAccountId: account.id,
@@ -87,7 +87,7 @@ export function RepayCardDialog({
     <div className="modal-overlay" onClick={onCancel}>
       <div className="modal" onClick={(event) => event.stopPropagation()}>
         <header className="modal-header">
-          <h2>Погашение выписки</h2>
+          <h2>Погашение кредитки</h2>
           <button type="button" className="icon-button" onClick={onCancel} aria-label="Закрыть">
             <X size={18} />
           </button>
@@ -99,17 +99,11 @@ export function RepayCardDialog({
               <span className="cc-muted">Карта</span>
               <strong>{account.name}</strong>
             </div>
-            {initial.statementDate && initial.dueDate ? (
-              <>
-                <div className="repay-recap-row">
-                  <span className="cc-muted">Выписка</span>
-                  <strong>{shortDate(initial.statementDate)}</strong>
-                </div>
-                <div className="repay-recap-row">
-                  <span className="cc-muted">Последний день без процентов</span>
-                  <strong>{shortDate(initial.dueDate)}</strong>
-                </div>
-              </>
+            {initial.dueDate ? (
+              <div className="repay-recap-row">
+                <span className="cc-muted">Ближайшая дата погашения</span>
+                <strong>{shortDate(initial.dueDate)}</strong>
+              </div>
             ) : (
               <div className="repay-recap-row">
                 <span className="cc-muted">Текущий долг</span>
@@ -130,8 +124,8 @@ export function RepayCardDialog({
             />
           </label>
           <p className="field-note">
-            {initial.target === "statement"
-              ? "Вся задолженность по выписке. Можно внести меньше — остаток перейдёт на следующий период с процентами."
+            {initial.target === "due"
+              ? "Траты, которые нужно погасить к этой дате. Можно внести больше или меньше: погашение закрывает траты с самой ранней датой."
               : "Весь текущий долг по карте."}
           </p>
 
@@ -162,8 +156,7 @@ export function RepayCardDialog({
             </label>
           </div>
           <p className="field-note">
-            Дата для плана подставляется за {initial.statementDate ? "буфер" : "несколько дней"} до
-            даты платежа. Буфер меняется в настройках карты.
+            Для плана подставляется ближайшая дата погашения.
           </p>
 
           {overpay && (

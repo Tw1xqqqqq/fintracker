@@ -14,9 +14,7 @@ export interface Account {
 export interface CreditCard {
   accountId: string;
   creditLimit: number;
-  statementDay: number; // день выписки, 1–31 (31 в коротком месяце — последний день)
-  paymentDays: number; // платёжный период: дней от выписки до даты платежа
-  repayBufferDays: number; // за сколько дней до даты платежа планировать погашение
+  graceDays: number; // беспроцентный период в днях: дата траты + graceDays = дата погашения
   categoryId?: string | null; // техническая статья «Кредитки», с которой связана карта
 }
 
@@ -59,6 +57,7 @@ export interface Operation {
   sourceAccountId?: string | null;
   targetAccountId?: string | null;
   transferId?: string | null;
+  dueDate?: string | null; // трата по кредитке: до какой даты погасить без процентов
 }
 
 export interface WeekPlan {

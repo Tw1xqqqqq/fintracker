@@ -47,6 +47,7 @@ type OperationRow = {
   source_account_id: string | null;
   target_account_id: string | null;
   transfer_id: string | null;
+  due_date: string | null;
 };
 
 function mapOperation(row: OperationRow): Operation {
@@ -62,7 +63,8 @@ function mapOperation(row: OperationRow): Operation {
     recurringId: row.recurring_id,
     sourceAccountId: row.source_account_id,
     targetAccountId: row.target_account_id,
-    transferId: row.transfer_id
+    transferId: row.transfer_id,
+    dueDate: row.due_date
   };
 }
 
@@ -86,7 +88,7 @@ export async function listOperations(): Promise<Operation[]> {
   const db = await openDatabase();
   const rows = await db.select<OperationRow[]>(
     `SELECT id, date, type, status, category_id, account_id, amount, description,
-            recurring_id, source_account_id, target_account_id, transfer_id
+            recurring_id, source_account_id, target_account_id, transfer_id, due_date
        FROM operations
       ORDER BY date DESC`
   );
@@ -138,8 +140,8 @@ export async function upsertOperation(operation: Operation): Promise<void> {
   await db.execute(
     `INSERT OR REPLACE INTO operations
        (id, date, type, status, category_id, account_id, amount, description,
-        recurring_id, source_account_id, target_account_id, transfer_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULL, NULL, NULL)`,
+        recurring_id, source_account_id, target_account_id, transfer_id, due_date)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULL, NULL, NULL, $10)`,
     [
       operation.id,
       operation.date,
@@ -149,7 +151,8 @@ export async function upsertOperation(operation: Operation): Promise<void> {
       operation.accountId,
       operation.amount,
       operation.description,
-      operation.recurringId ?? null
+      operation.recurringId ?? null,
+      operation.dueDate ?? null
     ]
   );
 }
@@ -233,24 +236,20 @@ export async function deleteOperation(id: string): Promise<void> {
 type CreditCardRow = {
   account_id: string;
   credit_limit: number;
-  statement_day: number;
-  payment_days: number;
-  repay_buffer_days: number;
+  grace_days: number;
   category_id: string | null;
 };
 
 export async function listCreditCards(): Promise<CreditCard[]> {
   const db = await openDatabase();
   const rows = await db.select<CreditCardRow[]>(
-    `SELECT account_id, credit_limit, statement_day, payment_days, repay_buffer_days, category_id
+    `SELECT account_id, credit_limit, grace_days, category_id
        FROM credit_cards`
   );
   return rows.map((row) => ({
     accountId: row.account_id,
     creditLimit: row.credit_limit,
-    statementDay: row.statement_day,
-    paymentDays: row.payment_days,
-    repayBufferDays: row.repay_buffer_days,
+    graceDays: row.grace_days,
     categoryId: row.category_id
   }));
 }
@@ -259,16 +258,9 @@ export async function upsertCreditCard(card: CreditCard): Promise<void> {
   const db = await openDatabase();
   await db.execute(
     `INSERT OR REPLACE INTO credit_cards
-       (account_id, credit_limit, statement_day, payment_days, repay_buffer_days, category_id)
-     VALUES ($1, $2, $3, $4, $5, $6)`,
-    [
-      card.accountId,
-      card.creditLimit,
-      card.statementDay,
-      card.paymentDays,
-      card.repayBufferDays,
-      card.categoryId ?? null
-    ]
+       (account_id, credit_limit, grace_days, category_id)
+     VALUES ($1, $2, $3, $4)`,
+    [card.accountId, card.creditLimit, card.graceDays, card.categoryId ?? null]
   );
 }
 
@@ -593,8 +585,8 @@ export async function regenerateRecurringOperations(today = todayIso()): Promise
   );
 }
 
-// Пересобирает автоплан погашения кредиток: по каждой непогашенной выписке
-// ставит плановый перевод «основной счёт → карта» на дату платежа минус буфер.
+// Пересобирает автоплан погашения кредиток: по каждой дате погашения с
+// остатком ставит плановый перевод «основной счёт → карта» на эту дату.
 // Переводы прошлых дат не трогаются (это история), будущие пересоздаются с
 // детерминированными id, поэтому пересчёт не плодит дублей.
 export async function regenerateCardRepayments(today = todayIso()): Promise<void> {
@@ -628,8 +620,7 @@ export async function regenerateCardRepayments(today = todayIso()): Promise<void
     const account = accounts.find((item) => item.id === card.accountId);
     if (!account || account.id === source.id) continue;
     const startDebt = Math.max(0, -account.balance);
-    for (const item of plannedRepayments(card, startDebt, operations, since, horizon)) {
-      if (item.date < today) continue;
+    for (const item of plannedRepayments(card, startDebt, operations, since, horizon, today)) {
       // Перевод хранится двумя ногами с общим transfer_id, как и обычный.
       for (const leg of ["out", "in"] as const) {
         rows.push([
@@ -640,7 +631,7 @@ export async function regenerateCardRepayments(today = todayIso()): Promise<void
           null,
           leg === "out" ? source.id : card.accountId,
           item.amount,
-          `Погашение выписки от ${item.statementDate}`,
+          `Погашение кредитки до ${item.dueDate}`,
           source.id,
           card.accountId,
           item.id

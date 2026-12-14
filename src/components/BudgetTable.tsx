@@ -33,7 +33,7 @@ import {
   technicalEntries
 } from "../lib/accounts";
 import type { TechnicalEntry, TechnicalFlowKind } from "../lib/accounts";
-import { addDaysIso } from "../lib/credit";
+import { addDaysIso, DEFAULT_GRACE_DAYS } from "../lib/credit";
 import {
   categoryUsage,
   deleteCategory,
@@ -57,6 +57,7 @@ import { CategoryForm } from "./CategoryForm";
 import { OperationPopover } from "./OperationPopover";
 import { CellOperationsPopover } from "./CellOperationsPopover";
 import { OperationForm } from "./OperationForm";
+import { CreditSpendsDialog } from "./CreditSpendsDialog";
 import { defaultDateInWeek, newId, shortDate, todayIso } from "../lib/dates";
 import { deleteBlockedMessage, errorText } from "../lib/usage";
 
@@ -170,6 +171,14 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
   // Заготовка перевода из ячейки раздела «Переводы».
   const [transferDraft, setTransferDraft] = useState<Operation | null>(null);
   const [transferError, setTransferError] = useState<string | null>(null);
+  // Окно трат по кредитке из ячейки дохода «Кредиток».
+  const [spendsDraft, setSpendsDraft] = useState<{
+    accountId: string;
+    status: Operation["status"];
+    date: string;
+  } | null>(null);
+  const [spendsError, setSpendsError] = useState<string | null>(null);
+  const [since, setSince] = useState("");
 
   const today = todayIso();
   const currentIdx = useMemo(
@@ -190,15 +199,18 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
     setLoading(true);
     setError(null);
     try {
-      const [cats, ops, accounts, primaryId, rules, depositList, cardList] = await Promise.all([
-        listCategories(),
-        listOperations(),
-        listAccounts(),
-        getSetting("primaryAccountId"),
-        listRecurringRules(),
-        listDeposits(),
-        listCreditCards()
-      ]);
+      const [cats, ops, accounts, primaryId, rules, depositList, cardList, startDate] =
+        await Promise.all([
+          listCategories(),
+          listOperations(),
+          listAccounts(),
+          getSetting("primaryAccountId"),
+          listRecurringRules(),
+          listDeposits(),
+          listCreditCards(),
+          getSetting("startDate")
+        ]);
+      setSince(startDate ?? "");
       setOperations(ops);
       setDeposits(depositList);
       setCards(cardList);
@@ -562,7 +574,7 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
         await upsertRecurringRule(recurringRule);
         await regenerateRecurringOperations();
       }
-      // Покупка по карте меняет её выписку, поэтому автоплан пересобирается.
+      // Трата по карте меняет её даты погашения, поэтому автоплан пересобирается.
       await regenerateCardRepayments();
       setOperationContext(null);
       await load();
@@ -703,19 +715,12 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
     const date = mode === "fact" ? defaultDateInWeek(week, today) : week.start;
     setTransferError(null);
 
-    // Доход «Кредиток» — заёмные деньги, то есть покупка по карте. Это обычный
-    // расход по своей статье, только со счёта кредитки.
+    // Доход «Кредиток» — заёмные деньги, то есть траты по карте. Каждая трата —
+    // обычный расход по своей статье со счёта кредитки, со своей датой
+    // погашения (замечания куратора 14.12, пункты 25 и 26).
     if (line.kind === "credit" && side === "income") {
-      setTransferDraft({
-        id: newId("op"),
-        date,
-        type: "expense",
-        status,
-        categoryId: null,
-        accountId: account,
-        amount: 0,
-        description: ""
-      });
+      setSpendsError(null);
+      setSpendsDraft({ accountId: account, status, date });
       return;
     }
 
@@ -745,6 +750,17 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
     return entries
       .map((entry) => `${shortDate(entry.date)} · ${nameOf(entry.accountId)}: ${money(entry.amount)}`)
       .join("\n");
+  };
+
+  const handleSaveSpends = async (list: Operation[]) => {
+    try {
+      for (const operation of list) await upsertOperation(operation);
+      await regenerateCardRepayments();
+      setSpendsDraft(null);
+      await load();
+    } catch (err) {
+      setSpendsError(errorText(err));
+    }
   };
 
   const handleSaveTransfer = async (operation: Operation) => {
@@ -1374,12 +1390,37 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
         />
       )}
 
+      {spendsDraft !== null && (
+        <CreditSpendsDialog
+          cards={accounts
+            .filter((account) => account.type === "credit")
+            .map((account) => ({
+              account,
+              card: cards.find((card) => card.accountId === account.id) ?? {
+                accountId: account.id,
+                creditLimit: 0,
+                graceDays: DEFAULT_GRACE_DAYS
+              }
+            }))}
+          initialAccountId={spendsDraft.accountId}
+          categories={regularCats.filter((category) => category.type === "expense")}
+          operations={operations}
+          since={since}
+          today={today}
+          status={spendsDraft.status}
+          defaultDate={spendsDraft.date}
+          error={spendsError}
+          onSave={(list) => void handleSaveSpends(list)}
+          onCancel={() => setSpendsDraft(null)}
+        />
+      )}
+
       {transferDraft !== null && (
         <OperationForm
           accounts={accounts}
           categories={regularCats}
           initial={transferDraft}
-          title={transferDraft.type === "transfer" ? "Новый перевод" : "Покупка по кредитке"}
+          title="Новый перевод"
           canDelete={false}
           onSave={handleSaveTransfer}
           onDelete={() => setTransferDraft(null)}

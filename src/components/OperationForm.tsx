@@ -79,7 +79,10 @@ export function OperationForm({
       description: description.trim(),
       sourceAccountId: type === "transfer" ? sourceAccountId : null,
       targetAccountId: type === "transfer" ? targetAccountId : null,
-      transferId
+      transferId,
+      // Дата погашения траты по кредитке сохраняется, пока трата на той же карте.
+      dueDate:
+        type === "expense" && initial?.accountId === accountId ? initial?.dueDate ?? null : null
     });
   };
 

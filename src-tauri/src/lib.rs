@@ -269,6 +269,21 @@ fn migrations() -> Vec<Migration> {
             UPDATE credit_cards SET category_id = 'tech-credit' WHERE category_id IS NULL;
         ",
         kind: MigrationKind::Up,
+    },
+    // Замечания куратора 14.12, пункты 8, 9, 25, 26: у кредитки вместо дня
+    // выписки и платёжного периода беспроцентный период в днях, у траты по
+    // кредитке своя дата погашения. Старые колонки остаются, но не читаются.
+    // Для существующих карт период берётся как месяц плюс бывший платёжный
+    // период: так дата погашения покупки в начале периода почти не меняется.
+    Migration {
+        version: 15,
+        description: "credit_grace_days",
+        sql: "
+            ALTER TABLE credit_cards ADD COLUMN grace_days INTEGER NOT NULL DEFAULT 50;
+            UPDATE credit_cards SET grace_days = 30 + payment_days;
+            ALTER TABLE operations ADD COLUMN due_date TEXT;
+        ",
+        kind: MigrationKind::Up,
     }]
 }
 

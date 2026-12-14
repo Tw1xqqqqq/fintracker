@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
-import type { Account, CreditCard, Operation } from "../types";
+import type { Account, Category, CreditCard, Operation } from "../types";
 import type { CreditCardState, CreditStatus } from "../lib/credit";
-import { creditCardState } from "../lib/credit";
+import { creditCardState, DEFAULT_GRACE_DAYS } from "../lib/credit";
 import { formatMoney } from "../lib/finance";
 import { shortDate, todayIso } from "../lib/dates";
 import { deleteBlockedMessage, errorText } from "../lib/usage";
@@ -12,6 +12,7 @@ import {
   deleteCreditCard,
   getSetting,
   listAccounts,
+  listCategories,
   listCreditCards,
   listOperations,
   regenerateCardRepayments,
@@ -19,13 +20,13 @@ import {
   upsertCreditCard,
   upsertOperation
 } from "../lib/repository";
-import { CreditCardForm, DEFAULT_BUFFER_DAYS, DEFAULT_PAYMENT_DAYS } from "./CreditCardForm";
+import { CreditCardForm } from "./CreditCardForm";
+import { CreditSpendsDialog } from "./CreditSpendsDialog";
 import { RepayCardDialog } from "./RepayCardDialog";
 
 const STATUS_LABELS: Record<CreditStatus, string> = {
   clear: "Нет долга",
-  period: "Идёт период",
-  due: "К оплате",
+  due: "Есть долг",
   soon: "Скоро платёж",
   overdue: "Просрочено"
 };
@@ -64,19 +65,26 @@ export function CreditCardsScreen() {
   const [repayError, setRepayError] = useState<string | null>(null);
   const [primaryAccountId, setPrimaryAccountId] = useState<string | null>(null);
 
+  // Окно трат по карте (замечания куратора 14.12, пункты 25 и 26).
+  const [spendsFor, setSpendsFor] = useState<string | null>(null);
+  const [spendsError, setSpendsError] = useState<string | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
+
   const today = todayIso();
 
   async function reload() {
     setLoading(true);
     setError(null);
     try {
-      const [accs, cardList, ops, startDate, primary] = await Promise.all([
+      const [accs, cardList, ops, startDate, primary, cats] = await Promise.all([
         listAccounts(),
         listCreditCards(),
         listOperations(),
         getSetting("startDate"),
-        getSetting("primaryAccountId")
+        getSetting("primaryAccountId"),
+        listCategories()
       ]);
+      setCategories(cats.filter((item) => item.type === "expense" && !item.technical));
       setAccounts(accs);
       setCards(cardList);
       setOperations(ops);
@@ -89,8 +97,12 @@ export function CreditCardsScreen() {
     }
   }
 
+  // Автоплан погашений пересобирается при открытии экрана: траты могли
+  // появиться в журнале или из импорта, где он не пересчитывается.
   useEffect(() => {
-    void reload();
+    void regenerateCardRepayments()
+      .catch(() => undefined)
+      .finally(() => void reload());
   }, []);
 
   const rows: Row[] = useMemo(() => {
@@ -102,9 +114,7 @@ export function CreditCardsScreen() {
         const card: CreditCard = saved ?? {
           accountId: account.id,
           creditLimit: 0,
-          statementDay: 1,
-          paymentDays: DEFAULT_PAYMENT_DAYS,
-          repayBufferDays: DEFAULT_BUFFER_DAYS
+          graceDays: DEFAULT_GRACE_DAYS
         };
         const state = creditCardState(card, Math.max(0, -account.balance), operations, from, today);
         return { account, card, configured: Boolean(saved), state };
@@ -133,6 +143,17 @@ export function CreditCardsScreen() {
   const openRepay = (row: Row) => {
     setRepaying(row);
     setRepayError(null);
+  };
+
+  const handleSpends = async (list: Operation[]) => {
+    try {
+      for (const operation of list) await upsertOperation(operation);
+      await regenerateCardRepayments();
+      setSpendsFor(null);
+      await reload();
+    } catch (err) {
+      setSpendsError(errorText(err));
+    }
   };
 
   // CC-6: погашение — фактический (или плановый) перевод «свой счёт → карта».
@@ -189,7 +210,7 @@ export function CreditCardsScreen() {
           </span>
         </div>
         <div className="cc-summary-item">
-          <span className="cc-summary-label">К погашению по выпискам</span>
+          <span className="cc-summary-label">Ждёт погашения</span>
           <span className="cc-summary-value">{formatMoney(toPay)}</span>
         </div>
         <div className="cc-summary-item">
@@ -203,7 +224,7 @@ export function CreditCardsScreen() {
           <div>
             <h2 className="panel-title">Кредитки</h2>
             <p className="panel-lead">
-              Долг по каждой карте и последний день без процентов по выписке.
+              Долг по каждой карте и даты, до которых его нужно погасить без процентов.
             </p>
           </div>
           {!error && (
@@ -253,34 +274,40 @@ export function CreditCardsScreen() {
 
                     {!configured ? (
                       <span className="cc-line cc-warn">
-                        Укажите день выписки и платёжный период, чтобы считать льготный период.
+                        Укажите беспроцентный период в настройках карты, пока считается{" "}
+                        {DEFAULT_GRACE_DAYS} дней.
                       </span>
-                    ) : (
-                      <>
-                        {state.nextDue && (
-                          <span className="cc-line">
-                            Выписка {shortDate(state.nextDue.statementDate)}: к оплате{" "}
-                            <strong>{formatMoney(state.nextDue.remaining)}</strong> до{" "}
-                            <strong>{shortDate(state.nextDue.dueDate)}</strong> ({dueHint(state)}) ·
-                            погасить лучше до {shortDate(state.nextDue.payBy)}
-                          </span>
-                        )}
-                        <span className="cc-line cc-muted">
-                          Текущий период {shortDate(state.currentPeriod.start)}–
-                          {shortDate(state.currentPeriod.statementDate)}: потрачено{" "}
-                          {formatMoney(state.currentPeriod.spent)}
-                        </span>
-                      </>
+                    ) : null}
+                    {state.dues.length > 0 && (
+                      <ul className="cc-dues">
+                        {state.dues.map((due, index) => (
+                          <li key={due.dueDate} className={due.overdue ? "cc-warn" : undefined}>
+                            Погасить <strong>{formatMoney(due.remaining)}</strong> до{" "}
+                            <strong>{shortDate(due.dueDate)}</strong>
+                            {index === 0 && state.daysLeft !== null && ` (${dueHint(state)})`}
+                          </li>
+                        ))}
+                      </ul>
                     )}
 
                     <span className="cc-actions">
+                      <button
+                        type="button"
+                        className="intro-secondary"
+                        onClick={() => {
+                          setSpendsError(null);
+                          setSpendsFor(account.id);
+                        }}
+                      >
+                        Записать траты
+                      </button>
                       {state.debt > 0 && (
                         <button
                           type="button"
                           className="intro-submit"
                           onClick={() => openRepay(row)}
                         >
-                          Погасить выписку
+                          Погасить
                         </button>
                       )}
                       <button
@@ -307,6 +334,22 @@ export function CreditCardsScreen() {
           onSave={handleSave}
           onDelete={handleDelete}
           onCancel={() => setFormOpen(false)}
+        />
+      )}
+
+      {spendsFor && (
+        <CreditSpendsDialog
+          cards={rows.map((row) => ({ account: row.account, card: row.card }))}
+          initialAccountId={spendsFor}
+          categories={categories}
+          operations={operations}
+          since={since}
+          today={today}
+          status="actual"
+          defaultDate={today}
+          error={spendsError}
+          onSave={(list) => void handleSpends(list)}
+          onCancel={() => setSpendsFor(null)}
         />
       )}
 
