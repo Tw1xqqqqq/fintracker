@@ -105,7 +105,8 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [mode, setMode] = useState<Mode>("plan");
+  // По умолчанию открывается «Факт»: его заносят чаще, а план правят реже.
+  const [mode, setMode] = useState<Mode>("fact");
   // Регулярные платежи живут под таблицей бюджета, раздел по умолчанию свёрнут.
   const [recurringOpen, setRecurringOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<{
@@ -194,9 +195,8 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
     }
   }
 
-  // DEP-6: плановые проценты материализуются при открытии бюджета. Без этого
-  // строка «Проценты» появлялась бы только после пересохранения вклада на
-  // экране «Депозиты», то есть для уже заведённых вкладов — никогда.
+  // При открытии бюджета убираются плановые проценты по вкладам, которые
+  // ставила прошлая версия: в доходы плана они больше не попадают.
   useEffect(() => {
     void (async () => {
       try {
@@ -810,7 +810,7 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
     .filter((name): name is string => Boolean(name));
 
   return (
-    <div className="budget-page">
+    <div className={`budget-page${mode === "plan" ? " budget-page--plan" : ""}`}>
       {pendingRecurring.length > 0 && !alertDismissed && (
         <div className="budget-alert" role="status">
           <span className="budget-alert-icon">
@@ -851,6 +851,7 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
       <div className="budget-toolbar">
         <div className="budget-toolbar-left">
           <span className="budget-title">Бюджет на год</span>
+          {mode === "plan" && <span className="budget-mode-badge">Режим плана</span>}
           <button
             type="button"
             className="icon-button"

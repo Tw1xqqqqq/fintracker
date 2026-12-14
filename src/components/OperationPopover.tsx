@@ -23,25 +23,6 @@ function addMonths(iso: string, months: number) {
   return date.toISOString().slice(0, 10);
 }
 
-const WEEKDAY_DATIVE = [
-  "понедельникам",
-  "вторникам",
-  "средам",
-  "четвергам",
-  "пятницам",
-  "субботам",
-  "воскресеньям"
-];
-const WEEKDAY_ACC = [
-  "понедельник",
-  "вторник",
-  "среду",
-  "четверг",
-  "пятницу",
-  "субботу",
-  "воскресенье"
-];
-const ORDINALS = ["первый", "второй", "третий", "четвёртый", "пятый"];
 const MONTHS_GEN = [
   "января",
   "февраля",
@@ -57,21 +38,18 @@ const MONTHS_GEN = [
   "декабря"
 ];
 
-type RecurrenceValue = "never" | "daily" | "weekly" | "monthly" | "yearly" | "weekdays";
+type RecurrenceValue = "never" | "weekly" | "monthly" | "yearly";
 type Recurrence = RecurrenceValue | "custom";
 
-// Подписи пресетов зависят от выбранной даты (день недели, число, месяц).
+// Пресеты привязаны к дате, как в Google Календаре. Всё остальное, например
+// раз в квартал, задаётся через «Свой интервал».
 function recurrenceOptions(dateIso: string): { value: RecurrenceValue; label: string }[] {
   const date = new Date(`${dateIso}T00:00:00Z`);
-  const weekdayIdx = (date.getUTCDay() + 6) % 7; // 0 = пн
-  const ordinal = ORDINALS[Math.min(Math.ceil(date.getUTCDate() / 7), 5) - 1];
   return [
     { value: "never", label: "Не повторять" },
-    { value: "daily", label: "Ежедневно" },
-    { value: "weekly", label: `Еженедельно по ${WEEKDAY_DATIVE[weekdayIdx]}` },
-    { value: "monthly", label: `Ежемесячно в ${ordinal} ${WEEKDAY_ACC[weekdayIdx]}` },
-    { value: "yearly", label: `Ежегодно ${date.getUTCDate()} ${MONTHS_GEN[date.getUTCMonth()]}` },
-    { value: "weekdays", label: "Каждый будний день" }
+    { value: "weekly", label: "Еженедельно" },
+    { value: "monthly", label: `Ежемесячно, ${date.getUTCDate()}-го числа` },
+    { value: "yearly", label: `Ежегодно ${date.getUTCDate()} ${MONTHS_GEN[date.getUTCMonth()]}` }
   ];
 }
 
@@ -177,14 +155,7 @@ export function OperationPopover({
         };
       } else if (isRecurring) {
         const recurrenceKind: RecurrenceKind = recurrence as RecurrenceKind;
-        const intervalDays =
-          recurrence === "daily" || recurrence === "weekdays"
-            ? 1
-            : recurrence === "weekly"
-              ? 7
-              : recurrence === "monthly"
-                ? 30
-                : 365;
+        const intervalDays = recurrence === "weekly" ? 7 : recurrence === "monthly" ? 30 : 365;
         recurringRule = {
           id: newId("op"),
           type: category.type,
@@ -236,9 +207,6 @@ export function OperationPopover({
               onChange={(event) => setAmount(event.target.value)}
               autoFocus
             />
-            <select aria-label="Валюта" defaultValue="RUB">
-              <option value="RUB">RUB</option>
-            </select>
           </div>
 
           <div className="operation-popover-row">
@@ -274,6 +242,7 @@ export function OperationPopover({
             </span>
           </div>
 
+          {status !== "actual" && (
           <div className="operation-popover-row">
             <label htmlFor="operation-recurrence">Регулярность</label>
             <span className="operation-recurrence-wrap">
@@ -312,13 +281,14 @@ export function OperationPopover({
                       setCustomDialogOpen(true);
                     }}
                   >
-                    <span>Пользовательская настройка</span>
+                    <span>Свой интервал</span>
                     <ChevronRight size={20} aria-hidden="true" />
                   </button>
                 </div>
               )}
             </span>
           </div>
+          )}
 
           {isRecurring && recurrence !== "custom" && (
             <fieldset className="operation-end-settings">

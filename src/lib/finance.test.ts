@@ -512,12 +512,34 @@ function recurringRule(overrides: Partial<RecurringRule> = {}): RecurringRule {
 }
 
 describe("recurringRuleOccurrences", () => {
-  it("повторяет ежемесячно в тот же порядковый день недели", () => {
+  it("повторяет ежемесячно в то же число месяца", () => {
     const dates = recurringRuleOccurrences(
       recurringRule({ recurrenceKind: "monthly", intervalDays: 30, occurrenceCount: 4 }),
       "2027-12-31"
     );
-    expect(dates).toEqual(["2026-07-07", "2026-08-04", "2026-09-01", "2026-10-06"]);
+    expect(dates).toEqual(["2026-07-07", "2026-08-07", "2026-09-07", "2026-10-07"]);
+  });
+
+  it("ежемесячный платёж 31-го числа в коротком месяце уходит на последний день", () => {
+    const dates = recurringRuleOccurrences(
+      recurringRule({ recurrenceKind: "monthly", startDate: "2026-01-31", occurrenceCount: 3 }),
+      "2027-12-31"
+    );
+    expect(dates).toEqual(["2026-01-31", "2026-02-28", "2026-03-31"]);
+  });
+
+  it("старое правило «порядковый день недели» тоже считается по числу", () => {
+    const dates = recurringRuleOccurrences(
+      recurringRule({
+        recurrenceKind: "interval",
+        intervalUnit: "month",
+        intervalDays: 1,
+        monthlyMode: "weekday",
+        occurrenceCount: 3
+      }),
+      "2027-12-31"
+    );
+    expect(dates).toEqual(["2026-07-07", "2026-08-07", "2026-09-07"]);
   });
 
   it("пропускает выходные и учитывает количество повторов", () => {

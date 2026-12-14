@@ -247,11 +247,6 @@ export function DepositsScreen() {
                             <>Вклад без срока: дата закрытия не указана</>
                           )}
                         </span>
-                        {deposit.planInterest && (
-                          <span className="cc-line cc-muted">
-                            Ожидаемые проценты попадают в «План» как доход
-                          </span>
-                        )}
                       </>
                     )}
                   </button>

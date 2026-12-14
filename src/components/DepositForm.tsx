@@ -37,7 +37,6 @@ export function DepositForm({
   const [capitalization, setCapitalization] = useState<Capitalization>(
     deposit?.capitalization ?? DEFAULT_CAPITALIZATION
   );
-  const [planInterest, setPlanInterest] = useState(deposit?.planInterest ?? true);
   const [touched, setTouched] = useState(false);
 
   const nAmount = Number(amount);
@@ -66,7 +65,8 @@ export function DepositForm({
         openDate,
         closeDate: closeDate === "" ? null : closeDate,
         capitalization,
-        planInterest
+        // Проценты в доходы плана больше не попадают (замечание куратора).
+        planInterest: false
       }
     );
   };
@@ -121,7 +121,7 @@ export function DepositForm({
               <input type="date" value={openDate} onChange={(e) => setOpenDate(e.target.value)} />
             </label>
             <label className="field">
-              <span>Дата закрытия</span>
+              <span>Дата закрытия (необязательно)</span>
               <input
                 type="date"
                 value={closeDate}
@@ -144,19 +144,10 @@ export function DepositForm({
             </label>
           </div>
 
-          <label className="dep-switch">
-            <input
-              type="checkbox"
-              checked={planInterest}
-              onChange={(e) => setPlanInterest(e.target.checked)}
-            />
-            <span>Добавлять ожидаемые проценты в «План» как доход</span>
-          </label>
-
           <p className="panel-lead">
             Проценты начисляются каждый день от остатка на конец дня, год берётся фактический.
             Пополнения и снятия заносятся переводами между своим счётом и вкладом. Дату закрытия
-            можно не указывать — тогда вклад считается бессрочным.
+            можно не указывать, тогда вклад считается бессрочным.
           </p>
 
           {touched && !isValid && <p className="error-text">{problems[0]}</p>}

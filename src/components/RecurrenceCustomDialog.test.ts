@@ -77,6 +77,15 @@ describe("конвертация регулярности (единый инте
       { count: 1, unit: "week", weekdays: [1, 3], monthlyMode: "date", endMode: "never", endDate: "", repeatCount: 11 },
       "2026-07-07"
     );
-    expect(label).toBe("Еженедельно (Пн, Ср)");
+    // Повтор привязан к дате, дни недели в подписи больше не перечисляются.
+    expect(label).toBe("Еженедельно");
+  });
+
+  it("месячная подпись называет число, а не порядковый день недели", () => {
+    const label = customRecurrenceLabel(
+      { count: 3, unit: "month", weekdays: [], monthlyMode: "weekday", endMode: "never", endDate: "", repeatCount: 1 },
+      "2026-07-07"
+    );
+    expect(label).toBe("Каждые 3 мес., 7-го числа");
   });
 });

@@ -472,11 +472,11 @@ function yearlyOccurrence(start: Date, yearOffset: number): Date {
 }
 
 // Генерирует даты с учётом календарного типа регулярности и ограничений правила.
-// Для monthly сохраняется порядковый день недели (например, первый вторник месяца),
-// для yearly — месяц и число, для weekdays пропускаются суббота и воскресенье.
-// Для kind = interval единица шага задаётся intervalUnit (день/неделя/месяц/год):
-// неделя — выбранные дни недели (weekdays) внутри каждого N-го недельного блока,
-// месяц — то же число (monthlyMode = date) или порядковый день недели (weekday).
+// Месячные повторы привязаны к числу месяца (замечание куратора 14.12: «пятый
+// понедельник» пользователю не нужен). Если числа нет в коротком месяце, берётся
+// последний день. Для yearly — месяц и число, для weekdays пропускаются выходные.
+// Для kind = interval единица шага задаётся intervalUnit (день/неделя/месяц/год).
+// Поле monthlyMode = weekday у старых правил игнорируется.
 export function recurringRuleOccurrences(rule: RecurringRule, horizonEnd: string): string[] {
   const start = parseIsoDate(rule.startDate);
   const horizon = parseIsoDate(horizonEnd);
@@ -531,16 +531,13 @@ export function recurringRuleOccurrences(rule: RecurringRule, horizonEnd: string
 
     sequenceIndex += 1;
     if (rule.recurrenceKind === "monthly") {
-      cursor = monthlyOccurrence(start, sequenceIndex);
+      cursor = monthlyByDate(start, sequenceIndex);
     } else if (rule.recurrenceKind === "yearly") {
       cursor = yearlyOccurrence(start, sequenceIndex);
     } else if (rule.recurrenceKind === "weekdays") {
       cursor = addDays(cursor, 1);
     } else if (rule.recurrenceKind === "interval" && unit === "month") {
-      cursor =
-        rule.monthlyMode === "weekday"
-          ? monthlyOccurrence(start, sequenceIndex * rule.intervalDays)
-          : monthlyByDate(start, sequenceIndex * rule.intervalDays);
+      cursor = monthlyByDate(start, sequenceIndex * rule.intervalDays);
     } else if (rule.recurrenceKind === "interval" && unit === "year") {
       cursor = yearlyOccurrence(start, sequenceIndex * rule.intervalDays);
     } else {

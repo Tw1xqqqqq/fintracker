@@ -1664,6 +1664,28 @@ h1 {
   transform: rotate(0deg);
 }
 
+/* Режим плана: окно бюджета подкрашено, чтобы план не путали с фактом */
+.budget-page--plan .budget-panel {
+  background: #eef4ff;
+  border-color: #a5b4fc;
+  box-shadow: 0 0 0 2px #c7d2fe;
+}
+
+.budget-page--plan .budget-table th,
+.budget-page--plan .budget-table td {
+  background-color: transparent;
+}
+
+.budget-mode-badge {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #4f46e5;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 /* Страница бюджета: алерт над таблицей */
 .budget-page {
   display: flex;

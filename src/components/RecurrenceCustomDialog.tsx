@@ -54,7 +54,7 @@ export function ruleToCustomRecurrence(
     case "weekdays":
       return { ...base, unit: "week", count: 1, weekdays: [1, 2, 3, 4, 5] };
     case "monthly":
-      return { ...base, unit: "month", count: 1, monthlyMode: "weekday" };
+      return { ...base, unit: "month", count: 1, monthlyMode: "date" };
     case "yearly":
       return { ...base, unit: "year", count: 1 };
     default: // interval
@@ -64,7 +64,7 @@ export function ruleToCustomRecurrence(
         count: rule.intervalDays >= 1 ? rule.intervalDays : 1,
         weekdays:
           rule.weekdays && rule.weekdays.length > 0 ? rule.weekdays : [isoWeekdayOf(rule.startDate)],
-        monthlyMode: rule.monthlyMode ?? "date"
+        monthlyMode: "date"
       };
   }
 }
@@ -109,20 +109,11 @@ export function customRecurrenceLabel(config: CustomRecurrence, startDate: strin
   const { count, unit } = config;
   if (unit === "day") return count === 1 ? "Ежедневно" : `Каждые ${count} дн.`;
   if (unit === "week") {
-    const days =
-      config.weekdays.length > 0
-        ? config.weekdays.map((d) => WEEKDAY_SHORT[d - 1]).join(", ")
-        : WEEKDAY_SHORT[isoWeekdayOf(startDate) - 1];
-    return `${count === 1 ? "Еженедельно" : `Каждые ${count} нед.`} (${days})`;
+    return count === 1 ? "Еженедельно" : `Каждые ${count} нед.`;
   }
   if (unit === "month") {
-    const labels = monthLabels(startDate);
-    const base = count === 1 ? "Ежемесячно" : `Каждые ${count} мес.`;
-    const suffix =
-      config.monthlyMode === "weekday"
-        ? labels.weekday.replace("Ежемесячно ", "")
-        : `${new Date(`${startDate}T00:00:00Z`).getUTCDate()}-го числа`;
-    return `${base} — ${suffix}`;
+    const day = new Date(`${startDate}T00:00:00Z`).getUTCDate();
+    return `${count === 1 ? "Ежемесячно" : `Каждые ${count} мес.`}, ${day}-го числа`;
   }
   return count === 1 ? "Ежегодно" : `Каждые ${count} г.`;
 }
@@ -154,35 +145,27 @@ export function RecurrenceCustomDialog({
 }: RecurrenceCustomDialogProps) {
   const [count, setCount] = useState(initial.count);
   const [unit, setUnit] = useState<IntervalUnit>(initial.unit);
-  const [weekdays, setWeekdays] = useState<number[]>(
-    initial.weekdays.length > 0 ? initial.weekdays : [isoWeekdayOf(startDate)]
-  );
-  const [monthlyMode, setMonthlyMode] = useState<"date" | "weekday">(initial.monthlyMode);
   const [endMode, setEndMode] = useState(initial.endMode);
   const [endDate, setEndDate] = useState(initial.endDate);
   const [repeatCount, setRepeatCount] = useState(initial.repeatCount);
 
-  const labels = monthLabels(startDate);
-
-  const toggleWeekday = (day: number) => {
-    setWeekdays((prev) => {
-      if (prev.includes(day)) {
-        // хотя бы один день должен остаться выбранным
-        return prev.length > 1 ? prev.filter((d) => d !== day) : prev;
-      }
-      return [...prev, day].sort((a, b) => a - b);
-    });
-  };
-
   const isValid =
     count >= 1 &&
-    (unit !== "week" || weekdays.length > 0) &&
     (endMode !== "date" || endDate >= startDate) &&
     (endMode !== "count" || repeatCount >= 1);
 
   const handleSubmit = () => {
     if (!isValid) return;
-    onSubmit({ count, unit, weekdays, monthlyMode, endMode, endDate, repeatCount });
+    // Повтор привязан к дате: неделя от дня недели даты, месяц по числу.
+    onSubmit({
+      count,
+      unit,
+      weekdays: [isoWeekdayOf(startDate)],
+      monthlyMode: "date",
+      endMode,
+      endDate,
+      repeatCount
+    });
   };
 
   return (
@@ -238,39 +221,12 @@ export function RecurrenceCustomDialog({
             </select>
           </div>
 
-          {unit === "week" && (
-            <div className="recur-weekdays">
-              <span className="recur-section-label">Дни повторения</span>
-              <div className="recur-weekday-chips">
-                {WEEKDAY_SHORT.map((label, index) => {
-                  const day = index + 1;
-                  const active = weekdays.includes(day);
-                  return (
-                    <button
-                      key={day}
-                      type="button"
-                      className={active ? "recur-chip recur-chip--active" : "recur-chip"}
-                      aria-pressed={active}
-                      onClick={() => toggleWeekday(day)}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {unit === "month" && (
-            <select
-              className="recur-monthly-select"
-              aria-label="Вариант ежемесячного повторения"
-              value={monthlyMode}
-              onChange={(event) => setMonthlyMode(event.target.value as "date" | "weekday")}
-            >
-              <option value="date">{labels.date}</option>
-              <option value="weekday">{labels.weekday}</option>
-            </select>
+          {(unit === "week" || unit === "month") && (
+            <p className="recur-section-label">
+              {unit === "week"
+                ? "Повтор от дня недели выбранной даты"
+                : `Повтор ${new Date(`${startDate}T00:00:00Z`).getUTCDate()}-го числа`}
+            </p>
           )}
 
           <fieldset className="recur-end">
