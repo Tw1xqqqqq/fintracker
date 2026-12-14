@@ -48,7 +48,7 @@ export function CategoryForm({
       >
         <header className="category-modal-header">
           <h2 id="category-dialog-title">
-            {initial ? "Редактирование категории" : "Создание категории"}
+            {initial ? "Редактирование статьи" : "Создание статьи"}
           </h2>
           <button type="button" className="icon-button" onClick={onCancel} aria-label="Закрыть">
             <X size={14} />
@@ -84,7 +84,7 @@ export function CategoryForm({
           </div>
 
           <label className="field category-field">
-            <span>Название категории</span>
+            <span>Название статьи</span>
             <input
               type="text"
               value={name}

@@ -125,7 +125,7 @@ export async function upsertOperation(operation: Operation): Promise<void> {
     return;
   }
 
-  if (!operation.categoryId) throw new Error("Для дохода или расхода нужна категория.");
+  if (!operation.categoryId) throw new Error("Для дохода или расхода нужна статья.");
   if (operation.transferId) {
     await db.execute("DELETE FROM operations WHERE transfer_id = $1", [operation.transferId]);
   }

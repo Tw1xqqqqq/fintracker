@@ -21,6 +21,9 @@ type RecurringFormProps = {
   initial: RecurringRule | null;
   categories: Category[];
   accounts: Account[];
+  // Счёт, на который ложится платёж без явно выбранного счёта. Тот же, что
+  // бюджет использует для плановых ячеек.
+  primaryAccountId?: string | null;
   onSave: (rule: RecurringRule) => void;
   onDelete: (id: string) => void;
   onCancel: () => void;
@@ -31,13 +34,21 @@ export function RecurringForm({
   initial,
   categories,
   accounts,
+  primaryAccountId = null,
   onSave,
   onDelete,
   onCancel,
   error = null
 }: RecurringFormProps) {
   const [type, setType] = useState<RecurringRule["type"]>(initial?.type ?? "expense");
-  const [accountId, setAccountId] = useState(initial?.accountId ?? accounts[0]?.id ?? "");
+  // Счёт нужен только при автосписании. Если он не указан, платёж ложится на
+  // основной счёт, как обычная плановая сумма из ячейки бюджета. В базе
+  // account_id обязателен, поэтому «не указан» хранится как основной счёт.
+  const fallbackAccountId =
+    accounts.find((account) => account.id === primaryAccountId)?.id ?? accounts[0]?.id ?? "";
+  const [accountId, setAccountId] = useState(
+    initial && initial.accountId !== fallbackAccountId ? initial.accountId : ""
+  );
   const [categoryId, setCategoryId] = useState(initial?.categoryId ?? "");
   const [amount, setAmount] = useState(initial ? String(initial.amount) : "");
   const [startDate, setStartDate] = useState(initial?.startDate ?? todayIso());
@@ -63,7 +74,10 @@ export function RecurringForm({
 
   const numericAmount = Number(amount);
   const isValid =
-    accountId !== "" && effectiveCategoryId !== "" && numericAmount > 0 && startDate !== "";
+    (accountId !== "" || fallbackAccountId !== "") &&
+    effectiveCategoryId !== "" &&
+    numericAmount > 0 &&
+    startDate !== "";
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -72,7 +86,7 @@ export function RecurringForm({
       id: initial?.id ?? newId("rec"),
       type,
       categoryId: effectiveCategoryId,
-      accountId,
+      accountId: accountId || fallbackAccountId,
       amount: numericAmount,
       startDate,
       description: description.trim(),
@@ -114,8 +128,13 @@ export function RecurringForm({
               </select>
             </label>
             <label className="field">
-              <span>Счёт</span>
-              <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+              <span>Счёт автосписания</span>
+              <select
+                value={accountId}
+                onChange={(e) => setAccountId(e.target.value)}
+                title="Нужен только если платёж списывается автоматически с конкретной карты или счёта"
+              >
+                <option value="">Не указан</option>
                 {accounts.map((account) => (
                   <option key={account.id} value={account.id}>
                     {account.name}

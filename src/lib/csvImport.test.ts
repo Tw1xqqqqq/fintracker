@@ -170,7 +170,7 @@ describe("buildOperationsCsv", () => {
       accounts
     );
     const lines = csv.trim().split("\n");
-    expect(lines[0]).toContain("Дата;Тип;Статус;Категория;Счёт;Сумма;Комментарий");
+    expect(lines[0]).toContain("Дата;Тип;Статус;Статья;Счёт;Сумма;Комментарий");
     expect(lines[1]).toBe('2026-07-20;Расход;Факт;Продукты;Карта;-500;"Кафе ""У дома""; ул. Мира"');
   });
 

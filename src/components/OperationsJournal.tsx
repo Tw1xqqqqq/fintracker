@@ -480,9 +480,9 @@ export function OperationsJournal() {
               </select>
             </label>
             <label className="ops-filter">
-              <span>Категория:</span>
+              <span>Статья:</span>
               <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
-                <option value="all">Все категории</option>
+                <option value="all">Все статьи</option>
                 {categories.map((category) => (
                   <option key={category.id} value={category.id}>
                     {category.name}

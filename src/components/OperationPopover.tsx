@@ -242,7 +242,7 @@ export function OperationPopover({
           </div>
 
           <div className="operation-popover-row">
-            <label htmlFor="operation-category">Категория</label>
+            <label htmlFor="operation-category">Статья</label>
             <select
               id="operation-category"
               value={categoryId}
@@ -250,7 +250,7 @@ export function OperationPopover({
               disabled={categories.length === 0}
             >
               {categories.length === 0 ? (
-                <option value="">Нет категорий</option>
+                <option value="">Нет статей</option>
               ) : (
                 categories.map((item) => (
                   <option key={item.id} value={item.id}>

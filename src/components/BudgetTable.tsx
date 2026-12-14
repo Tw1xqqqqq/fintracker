@@ -9,11 +9,13 @@ import {
   Clock,
   Pencil,
   Plus,
+  Repeat,
   Sparkles,
   TriangleAlert,
   Wallet
 } from "lucide-react";
 import type { Account, Category, Operation, RecurringRule } from "../types";
+import { RecurringManager } from "./RecurringManager";
 import type { Week } from "../lib/finance";
 import {
   budgetBalances,
@@ -104,6 +106,8 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
   const [error, setError] = useState<string | null>(null);
 
   const [mode, setMode] = useState<Mode>("plan");
+  // Регулярные платежи живут под таблицей бюджета, раздел по умолчанию свёрнут.
+  const [recurringOpen, setRecurringOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<{
     income: boolean;
     expense: boolean;
@@ -926,7 +930,24 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
             }}
           >
             <Plus size={16} />
-            Добавить категорию
+            Добавить статью
+          </button>
+
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Регулярные платежи"
+            title="Регулярные платежи"
+            onClick={() => {
+              setRecurringOpen(true);
+              requestAnimationFrame(() =>
+                document
+                  .getElementById("recurring-section")
+                  ?.scrollIntoView({ behavior: "smooth", block: "start" })
+              );
+            }}
+          >
+            <Repeat size={16} />
           </button>
 
         </div>
@@ -938,7 +959,7 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
         <table className="budget-table">
           <thead>
             <tr>
-              <th>Категория</th>
+              <th>Статья</th>
               {pageWeeks.map((week, i) => {
                 const globalIdx = pageStart + i;
                 const isCurrent = globalIdx === currentIdx;
@@ -1172,7 +1193,7 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
 
       {categories.length === 0 && (
         <p className="budget-empty">
-          Статей пока нет — добавьте первую кнопкой «Добавить категорию».
+          Статей пока нет — добавьте первую кнопкой «Добавить статью».
         </p>
       )}
 
@@ -1249,6 +1270,12 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
         />
       )}
       </div>
+
+      <RecurringManager
+        open={recurringOpen}
+        onToggle={() => setRecurringOpen((value) => !value)}
+        onChanged={() => void load()}
+      />
 
       {tip && (
         <div className="budget-tooltip" style={{ left: tip.x, top: tip.y }} role="tooltip">

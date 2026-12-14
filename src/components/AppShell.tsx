@@ -16,7 +16,6 @@ import { Plan } from "./Plan";
 import { CategoriesManager } from "./CategoriesManager";
 import { AccountsManager } from "./AccountsManager";
 import { AccountingSettings } from "./AccountingSettings";
-import { RecurringManager } from "./RecurringManager";
 import { ImportScreen } from "./ImportScreen";
 import { CreditCardsScreen } from "./CreditCardsScreen";
 import { DepositsScreen } from "./DepositsScreen";
@@ -178,7 +177,6 @@ function Section({ id, onChanged }: SectionProps) {
         <AccountingSettings onChanged={onChanged} />
         <AccountsManager />
         <CategoriesManager />
-        <RecurringManager />
       </div>
     );
   }
