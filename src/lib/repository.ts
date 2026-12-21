@@ -521,8 +521,16 @@ function oneYearAfter(iso: string): string {
 // recurring_exceptions, их перегенерация не трогает.
 // CORE-4: горизонт планирования — это конец финансового года (fyEnd).
 // Старые базы, где год ещё не выбирали, читаем из endDate.
+// Горизонт не короче конца текущего года: если в бюджете открыт прошлый год,
+// план текущего года не должен пропадать. Годы, добавленные заранее в
+// настройках (lastBudgetYear), продлевают горизонт.
 async function planHorizonSetting(): Promise<string | null> {
-  return (await getSetting("fyEnd")) ?? (await getSetting("endDate"));
+  const fyEnd = (await getSetting("fyEnd")) ?? (await getSetting("endDate"));
+  if (!fyEnd) return null;
+  const lastYear = await getSetting("lastBudgetYear");
+  const candidates = [fyEnd, `${todayIso().slice(0, 4)}-12-31`];
+  if (lastYear) candidates.push(`${lastYear}-12-31`);
+  return candidates.sort()[candidates.length - 1];
 }
 
 export async function regenerateRecurringOperations(today = todayIso()): Promise<void> {

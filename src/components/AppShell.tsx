@@ -16,6 +16,7 @@ import { Plan } from "./Plan";
 import { CategoriesManager } from "./CategoriesManager";
 import { AccountsManager } from "./AccountsManager";
 import { AccountingSettings } from "./AccountingSettings";
+import { BudgetSettings } from "./BudgetSettings";
 import { ImportScreen } from "./ImportScreen";
 import { CreditCardsScreen } from "./CreditCardsScreen";
 import { DepositsScreen } from "./DepositsScreen";
@@ -175,6 +176,7 @@ function Section({ id, onChanged }: SectionProps) {
     return (
       <div className="settings-stack">
         <AccountingSettings onChanged={onChanged} />
+        <BudgetSettings />
         <AccountsManager />
         <CategoriesManager />
       </div>

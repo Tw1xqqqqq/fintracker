@@ -2,6 +2,8 @@ import { FormEvent, useMemo, useState } from "react";
 import { Trash2, X } from "lucide-react";
 import type { Account, Category, Operation, OperationStatus, OperationType } from "../types";
 import { newId, todayIso } from "../lib/dates";
+import { AmountInput } from "./AmountInput";
+import { parseAmount } from "../lib/amount";
 
 type OperationFormProps = {
   accounts: Account[];
@@ -55,7 +57,7 @@ export function OperationForm({
     ? categoryId
     : availableCategories[0]?.id ?? null;
 
-  const numericAmount = Number(amount);
+  const numericAmount = parseAmount(amount) ?? NaN;
   const isTransferValid =
     sourceAccountId !== "" && targetAccountId !== "" && sourceAccountId !== targetAccountId;
   const isValid =
@@ -167,15 +169,7 @@ export function OperationForm({
 
             <label className="field">
               <span>Сумма</span>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                placeholder="0"
-                required
-              />
+              <AmountInput value={amount} onChange={setAmount} placeholder="0" required />
             </label>
 
             <label className="field">

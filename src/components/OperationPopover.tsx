@@ -16,6 +16,8 @@ import {
 } from "./RecurrenceCustomDialog";
 import type { CustomRecurrence } from "./RecurrenceCustomDialog";
 import { newId, todayIso } from "../lib/dates";
+import { AmountInput } from "./AmountInput";
+import { parseAmount } from "../lib/amount";
 
 function addMonths(iso: string, months: number) {
   const date = new Date(`${iso}T00:00:00Z`);
@@ -98,7 +100,7 @@ export function OperationPopover({
     [categories, categoryId]
   );
   const options = useMemo(() => recurrenceOptions(date || todayIso()), [date]);
-  const numericAmount = Number(amount);
+  const numericAmount = parseAmount(amount) ?? NaN;
   const isRecurring = recurrence !== "never";
   // Для custom окончание живёт в диалоге настройки, для пресетов — в поповере.
   const endIsValid =
@@ -197,14 +199,11 @@ export function OperationPopover({
         <div className="operation-popover-fields">
           <div className="operation-popover-row operation-popover-row--amount">
             <label htmlFor="operation-amount">Сумма</label>
-            <input
+            <AmountInput
               id="operation-amount"
-              type="number"
-              min="0"
-              step="0.01"
-              placeholder="Введите сумму"
+              placeholder="Введите сумму или 1500+300"
               value={amount}
-              onChange={(event) => setAmount(event.target.value)}
+              onChange={setAmount}
               autoFocus
             />
           </div>

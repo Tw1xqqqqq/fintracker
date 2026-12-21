@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Account, Operation } from "../types";
 import {
   accountGroup,
+  accountWeekSeries,
   creditDebtAt,
   groupAccounts,
   groupBalancesAt,
@@ -369,5 +370,41 @@ describe("operationTouchesAccount", () => {
   it("пополнение вклада видно по фильтру вклада", () => {
     const [out] = transfer("main", "dep", 10000, "2026-01-10");
     expect(operationTouchesAccount(out, "dep")).toBe(true);
+  });
+});
+
+describe("accountWeekSeries: движение по вкладу по неделям", () => {
+  const dep: Account = { id: "dep", name: "Вклад", type: "savings", balance: 10000 };
+  const weeks = [
+    { start: "2026-12-01", end: "2026-12-07" },
+    { start: "2026-12-08", end: "2026-12-14" },
+    { start: "2026-12-15", end: "2026-12-21" }
+  ];
+  const leg = (id: string, date: string, amount: number, toDeposit: boolean, status: Operation["status"] = "actual"): Operation => ({
+    id,
+    date,
+    type: "transfer",
+    status,
+    categoryId: null,
+    accountId: "dep",
+    amount,
+    description: "",
+    sourceAccountId: toDeposit ? "main" : "dep",
+    targetAccountId: toDeposit ? "dep" : "main",
+    transferId: id
+  });
+
+  it("до сегодня считает факт, после — факт и план", () => {
+    const ops = [
+      leg("a", "2026-11-20", 1000, true),
+      leg("b", "2026-12-03", 5000, true),
+      leg("c", "2026-12-10", 2000, false),
+      leg("d", "2026-12-05", 700, true, "planned"),
+      leg("e", "2026-12-18", 3000, true, "planned")
+    ];
+    const series = accountWeekSeries(dep, ops, weeks, "2026-12-12");
+    expect(series.inflow).toEqual([5000, 0, 3000]);
+    expect(series.outflow).toEqual([0, 2000, 0]);
+    expect(series.balance).toEqual([16000, 14000, 17000]);
   });
 });

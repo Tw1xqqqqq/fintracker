@@ -4,6 +4,8 @@ import type { Account, Category, CreditCard, Operation } from "../types";
 import { creditCardState, defaultDueDate } from "../lib/credit";
 import { formatMoney } from "../lib/finance";
 import { newId, shortDate } from "../lib/dates";
+import { AmountInput } from "./AmountInput";
+import { parseAmount } from "../lib/amount";
 
 export type CardOption = { account: Account; card: CreditCard };
 
@@ -123,7 +125,7 @@ export function CreditSpendsDialog({
   if (filled.length === 0) problems.push("Введите хотя бы одну трату.");
   filled.forEach((row, index) => {
     const n = index + 1;
-    if (!(Number(row.amount) > 0)) problems.push(`Строка ${n}: сумма должна быть больше нуля.`);
+    if (!((parseAmount(row.amount) ?? 0) > 0)) problems.push(`Строка ${n}: сумма должна быть больше нуля.`);
     if (!row.categoryId) problems.push(`Строка ${n}: выберите статью.`);
     if (!row.date) problems.push(`Строка ${n}: укажите дату траты.`);
     if (!row.dueDate) problems.push(`Строка ${n}: укажите дату погашения.`);
@@ -132,7 +134,7 @@ export function CreditSpendsDialog({
     }
   });
   const isValid = problems.length === 0;
-  const total = filled.reduce((sum, row) => sum + (Number(row.amount) || 0), 0);
+  const total = filled.reduce((sum, row) => sum + (parseAmount(row.amount) ?? 0), 0);
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -146,7 +148,7 @@ export function CreditSpendsDialog({
         status,
         categoryId: row.categoryId,
         accountId: current.account.id,
-        amount: Number(row.amount),
+        amount: parseAmount(row.amount) ?? 0,
         description: row.description.trim(),
         // Дату, совпадающую с расчётной, не храним: тогда смена
         // беспроцентного периода карты пересчитает её сама.
@@ -216,12 +218,9 @@ export function CreditSpendsDialog({
                     </option>
                   ))}
                 </select>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
+                <AmountInput
                   value={row.amount}
-                  onChange={(e) => updateRow(row.key, { amount: e.target.value })}
+                  onChange={(value) => updateRow(row.key, { amount: value })}
                   aria-label="Сумма"
                 />
                 <input

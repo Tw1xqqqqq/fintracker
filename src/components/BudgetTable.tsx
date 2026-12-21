@@ -1,15 +1,17 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftRight,
+  CalendarDays,
   CalendarSync,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
   Clock,
-  Pencil,
+  Copy,
   Plus,
   Repeat,
+  Scale,
   Sparkles,
   TriangleAlert,
   Wallet
@@ -20,12 +22,14 @@ import type { Week } from "../lib/finance";
 import {
   budgetBalances,
   confirmedOperationId,
+  generateWeeks,
   parseRecurringOccurrenceId,
   pendingRecurringOperations,
   suggestWeeklyAverages
 } from "../lib/finance";
 import {
   accountsInGroup,
+  accountWeekSeries,
   initialGroupBalance,
   liquidBalanceAt,
   liquidBalanceSeries,
@@ -38,6 +42,7 @@ import {
   categoryUsage,
   deleteCategory,
   deleteOperation,
+  ensureAdjustmentCategory,
   getSetting,
   listAccounts,
   listCategories,
@@ -58,6 +63,10 @@ import { OperationPopover } from "./OperationPopover";
 import { CellOperationsPopover } from "./CellOperationsPopover";
 import { OperationForm } from "./OperationForm";
 import { CreditSpendsDialog } from "./CreditSpendsDialog";
+import { FactEntryDialog } from "./FactEntryDialog";
+import { ReconcileDialog } from "./ReconcileDialog";
+import type { Correction } from "./ReconcileDialog";
+import { copyPlanFromPreviousYear, hasOwnPlan, yearOf, yearRange } from "../lib/budgetYears";
 import { defaultDateInWeek, newId, shortDate, todayIso } from "../lib/dates";
 import { deleteBlockedMessage, errorText } from "../lib/usage";
 
@@ -113,10 +122,13 @@ const TECH_HINTS: Record<TechnicalFlowKind, string> = {
 
 type BudgetTableProps = {
   weeks: Week[];
-  onEditYear: () => void;
+  year: number;
+  years: number[]; // годы, на которые можно переключиться
+  focusDate: string | null; // дата, к которой перейти при открытии
+  onSelectYear: (year: number, focusDate: string | null) => void;
 };
 
-export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
+export function BudgetTable({ weeks, year, years, focusDate, onSelectYear }: BudgetTableProps) {
   const [categories, setCategories] = useState<Category[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
   // Счёт для создаваемых план-операций: primaryAccountId из настроек, иначе первый.
@@ -179,6 +191,21 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
   } | null>(null);
   const [spendsError, setSpendsError] = useState<string | null>(null);
   const [since, setSince] = useState("");
+  // Окно ввода факта по статье за неделю (пункт 19).
+  const [factContext, setFactContext] = useState<{ categoryId: string; weekIdx: number } | null>(null);
+  const [factError, setFactError] = useState<string | null>(null);
+  // Сверка остатков с банком (пункт 17).
+  const [reconOpen, setReconOpen] = useState(false);
+  const [reconError, setReconError] = useState<string | null>(null);
+  // Отклонение факта от плана показывается, только если включено в настройках.
+  const [showDelta, setShowDelta] = useState(false);
+  // Копирование плана прошлого года (пункт 13).
+  const [copying, setCopying] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [copyOffered, setCopyOffered] = useState(true);
+  // Раздел движения по вкладам и кредиткам (пункт 7).
+  const [movesOpen, setMovesOpen] = useState(true);
+  const datePickerRef = useRef<HTMLInputElement>(null);
 
   const today = todayIso();
   const currentIdx = useMemo(
@@ -187,7 +214,8 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
   );
 
   const [pageStart, setPageStart] = useState(() => {
-    const idx = weeks.findIndex((week) => today >= week.start && today <= week.end);
+    const target = focusDate ?? today;
+    const idx = weeks.findIndex((week) => target >= week.start && target <= week.end);
     return idx >= 0 ? Math.floor(idx / PAGE_SIZE) * PAGE_SIZE : 0;
   });
 
@@ -199,7 +227,7 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
     setLoading(true);
     setError(null);
     try {
-      const [cats, ops, accounts, primaryId, rules, depositList, cardList, startDate] =
+      const [cats, ops, accounts, primaryId, rules, depositList, cardList, startDate, delta] =
         await Promise.all([
           listCategories(),
           listOperations(),
@@ -208,9 +236,11 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
           listRecurringRules(),
           listDeposits(),
           listCreditCards(),
-          getSetting("startDate")
+          getSetting("startDate"),
+          getSetting("showPlanDelta")
         ]);
       setSince(startDate ?? "");
+      setShowDelta(delta === "1");
       setOperations(ops);
       setDeposits(depositList);
       setCards(cardList);
@@ -652,6 +682,143 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
     }
   };
 
+  // Счета, с которых пишется факт: свободные деньги и кредитки (не вклады).
+  const payAccounts = useMemo(
+    () => accounts.filter((account) => account.type !== "savings"),
+    [accounts]
+  );
+
+  const handleSaveFact = async (upserts: Operation[], deleteIds: string[]) => {
+    try {
+      for (const operation of upserts) await upsertOperation(operation);
+      for (const id of deleteIds) await deleteOperation(id);
+      // Трата по кредитке меняет её даты погашения.
+      await regenerateCardRepayments();
+      setFactContext(null);
+      await load();
+    } catch (err) {
+      setFactError(errorText(err));
+    }
+  };
+
+  // Корректировка баланса: по каждому счёту с расхождением — запись в доход
+  // или расход по статье «Корректировка» на сегодня.
+  const handleReconcile = async (corrections: Correction[]) => {
+    try {
+      for (const item of corrections) {
+        const type = item.diff > 0 ? "income" : "expense";
+        const categoryId = await ensureAdjustmentCategory(type);
+        await upsertOperation({
+          id: newId("recon"),
+          date: today,
+          type,
+          status: "actual",
+          categoryId,
+          accountId: item.accountId,
+          amount: Math.abs(item.diff),
+          description: `Корректировка остатка: в программе ${money(item.expected)}, в банке ${money(item.actual)}`
+        });
+      }
+      setReconOpen(false);
+      setNotice(`Записано корректировок: ${corrections.length}. Остатки совпадают с банком.`);
+      await load();
+    } catch (err) {
+      setReconError(errorText(err));
+    }
+  };
+
+  // Копирование плана прошлого года в этот (пункт 13).
+  const previousWeeks = useMemo(() => {
+    const range = yearRange(year - 1);
+    return generateWeeks(range.start, range.end);
+  }, [year]);
+  const canCopyPlan = useMemo(() => hasOwnPlan(operations, previousWeeks), [operations, previousWeeks]);
+  const thisYearHasPlan = useMemo(() => hasOwnPlan(operations, weeks), [operations, weeks]);
+
+  const copyPlan = async () => {
+    if (copying) return;
+    setCopying(true);
+    setError(null);
+    try {
+      const fresh = await listOperations();
+      const { operations: copies, skippedCells } = copyPlanFromPreviousYear(
+        fresh,
+        previousWeeks,
+        weeks,
+        year
+      );
+      for (const operation of copies) await upsertOperation(operation);
+      await regenerateCardRepayments();
+      const skippedNote = skippedCells > 0 ? ` Ячейки, где план уже был, не тронуты: ${skippedCells}.` : "";
+      setNotice(
+        copies.length === 0
+          ? `Из плана ${year - 1} года переносить нечего.${skippedNote}`
+          : `Перенесено записей плана из ${year - 1} года: ${copies.length}. Теперь можно поправить суммы.${skippedNote}`
+      );
+      setCopyOffered(false);
+      await load();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setCopying(false);
+    }
+  };
+
+  // Переход к дате из календаря (пункт 15): неделя этого года или другой год.
+  const jumpToDate = (date: string) => {
+    if (!date) return;
+    const idx = weeks.findIndex((week) => date >= week.start && date <= week.end);
+    if (idx >= 0) {
+      setPageStart(Math.floor(idx / PAGE_SIZE) * PAGE_SIZE);
+      return;
+    }
+    const target = yearOf(date);
+    if (years.includes(target)) {
+      onSelectYear(target, date);
+      return;
+    }
+    setNotice(`${target} год ещё не добавлен в бюджет. Годы вперёд добавляются в настройках.`);
+  };
+
+  const openDatePicker = () => {
+    const input = datePickerRef.current;
+    if (!input) return;
+    try {
+      input.showPicker();
+    } catch {
+      input.focus();
+    }
+  };
+
+  // Движение по вкладам и кредиткам по неделям (пункт 7).
+  const moveLines = useMemo(() => {
+    const make = (group: "deposit" | "credit") =>
+      accountsInGroup(accounts, group).map((account) => ({
+        account,
+        series: accountWeekSeries(account, operations, weeks, today)
+      }));
+    return { deposits: make("deposit"), credits: make("credit") };
+  }, [accounts, operations, weeks, today]);
+
+  const openDepositMove = (account: Account, weekIdx: number) => {
+    const week = weeks[weekIdx];
+    if (!week || !defaultAccountId) return;
+    setTransferError(null);
+    setTransferDraft({
+      id: newId("op"),
+      date: mode === "fact" ? defaultDateInWeek(week, today) : week.start,
+      type: "transfer",
+      status: mode === "fact" ? "actual" : "planned",
+      categoryId: null,
+      accountId: defaultAccountId,
+      amount: 0,
+      description: "",
+      sourceAccountId: defaultAccountId,
+      targetAccountId: account.id,
+      transferId: null
+    });
+  };
+
   const pageWeeks = weeks.slice(pageStart, pageStart + PAGE_SIZE);
 
   const dash = <span className="budget-dash">—</span>;
@@ -686,7 +853,10 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
         onMouseEnter={(event) => showTip(event, cellTip)}
         onMouseLeave={hideTip}
         aria-label={`Записи: ${category.name}, ${shortDate(weeks[globalIdx].start)}`}
-        onClick={() => openCell(category.id, globalIdx, "actual")}
+        onClick={() => {
+          setFactError(null);
+          setFactContext({ categoryId: category.id, weekIdx: globalIdx });
+        }}
       >
         {isPending ? (
           <>
@@ -896,6 +1066,8 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
 
   // Подстрока «к плану»: зелёная — лучше плана, красная — хуже.
   const deltaSub = (delta: number, type: Category["type"] | "balance") => {
+    // Отклонение от плана — опция в настройках (пункт 17), по умолчанию скрыто.
+    if (!showDelta) return null;
     if (delta === 0) {
       return <span className="budget-cell-sub budget-cell-sub--muted">0₽ к плану</span>;
     }
@@ -965,6 +1137,24 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
         ? "budget-col--current"
         : "";
 
+  // Ячейка движения: остаток на конец недели и приход/расход за неделю.
+  // Будущие недели — прогноз по плану, серым.
+  const moveCell = (value: number, plus: number, minus: number, globalIdx: number) => {
+    const future = weeks[globalIdx].start > today;
+    const parts = [plus ? `+${money(plus)}` : "", minus ? `−${money(minus)}` : ""].filter(Boolean);
+    return (
+      <>
+        <span className={future ? "budget-ghost" : "budget-cell-main"}>{money(value)}</span>
+        {parts.length > 0 && <span className="budget-cell-sub budget-cell-sub--muted">{parts.join(" ")}</span>}
+      </>
+    );
+  };
+
+  const moveTotal = (values: number[], globalIdx: number) => {
+    const sum = Math.round(values.reduce((acc, value) => acc + value, 0));
+    return <span className={weeks[globalIdx].start > today ? "budget-ghost" : ""}>{money(sum)}</span>;
+  };
+
   const weekTd = (globalIdx: number, content: React.ReactNode, extra = "") => (
     <td key={globalIdx} className={`${weekColumnClass(globalIdx)} ${extra}`.trim()}>
       {content}
@@ -1031,10 +1221,46 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
         </div>
       )}
 
+      {copyOffered && !thisYearHasPlan && canCopyPlan && (
+        <div className="budget-alert budget-alert--info" role="status">
+          <span className="budget-alert-icon">
+            <Copy size={18} />
+          </span>
+          <span className="budget-alert-text">
+            <span className="budget-alert-title">В {year} году своего плана ещё нет</span>
+            <span className="budget-alert-sub">
+              Можно перенести план {year - 1} года и дальше поправить только суммы. Регулярные
+              платежи появятся сами.
+            </span>
+          </span>
+          <span className="budget-alert-actions">
+            <button type="button" className="intro-secondary" onClick={() => setCopyOffered(false)}>
+              Не сейчас
+            </button>
+            <button type="button" className="intro-submit" disabled={copying} onClick={() => void copyPlan()}>
+              {copying ? "Перенос…" : `Перенести план ${year - 1}`}
+            </button>
+          </span>
+        </div>
+      )}
+
       <div className="panel budget-panel">
       <div className="budget-toolbar">
         <div className="budget-toolbar-left">
-          <span className="budget-title">Бюджет на год</span>
+          <span className="budget-title">Бюджет на</span>
+          <select
+            className="budget-year-select"
+            value={year}
+            aria-label="Год бюджета"
+            title="Год бюджета. Годы вперёд добавляются в настройках"
+            onChange={(event) => onSelectYear(Number(event.target.value), null)}
+          >
+            {years.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
           {mode === "plan" && <span className="budget-mode-badge">Режим плана</span>}
           <button
             type="button"
@@ -1054,18 +1280,33 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
           >
             <ChevronRight size={16} />
           </button>
-          <span className="budget-range">
-            Недели {pageStart + 1}–{pageStart + pageWeeks.length}
-          </span>
           <button
             type="button"
-            className="icon-button"
-            aria-label="Изменить финансовый год"
-            title="Изменить финансовый год"
-            onClick={onEditYear}
+            className="budget-range budget-range--button"
+            title="Перейти к дате"
+            onClick={openDatePicker}
           >
-            <Pencil size={14} />
+            <CalendarDays size={14} />
+            Недели {pageStart + 1}–{pageStart + pageWeeks.length}
+            {pageWeeks.length > 0 && (
+              <span className="budget-range-dates">
+                {shortDate(pageWeeks[0].start)} – {shortDate(pageWeeks[pageWeeks.length - 1].end)}
+              </span>
+            )}
           </button>
+          <input
+            ref={datePickerRef}
+            type="date"
+            className="budget-date-picker"
+            tabIndex={-1}
+            aria-hidden="true"
+            min={yearRange(years[0] ?? year).start}
+            max={yearRange(years[years.length - 1] ?? year).end}
+            onChange={(event) => {
+              jumpToDate(event.target.value);
+              event.target.value = "";
+            }}
+          />
         </div>
 
         <div className="budget-toolbar-right">
@@ -1106,6 +1347,36 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
             </button>
           )}
 
+          {mode === "plan" && (
+            <button
+              type="button"
+              className="icon-button"
+              disabled={!canCopyPlan || copying}
+              title={
+                canCopyPlan
+                  ? `Скопировать план ${year - 1} года в ${year}`
+                  : `В ${year - 1} году своего плана нет`
+              }
+              aria-label={`Скопировать план ${year - 1} года`}
+              onClick={() => void copyPlan()}
+            >
+              <Copy size={16} />
+            </button>
+          )}
+
+          <button
+            type="button"
+            className="icon-button"
+            title="Сверить остатки с банком"
+            aria-label="Сверить остатки с банком"
+            onClick={() => {
+              setReconError(null);
+              setReconOpen(true);
+            }}
+          >
+            <Scale size={16} />
+          </button>
+
           <button
             type="button"
             className="intro-submit budget-add"
@@ -1139,6 +1410,14 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
       </div>
 
       {error && categories.length > 0 && <p className="error-text budget-error">{error}</p>}
+      {notice && (
+        <p className="budget-notice" role="status">
+          {notice}
+          <button type="button" className="budget-notice-close" onClick={() => setNotice(null)} aria-label="Скрыть">
+            ×
+          </button>
+        </p>
+      )}
 
       <div className="budget-table-wrap">
         <table className="budget-table">
@@ -1257,7 +1536,7 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
 
             {!collapsed.income && techLines.map((line) => techRows(line, "income"))}
 
-            <tr className="budget-row--total">
+            <tr className="budget-row--total budget-row--balance">
               <td>Баланс</td>
               {pageWeeks.map((_, i) => weekTd(pageStart + i, netValue(pageStart + i)))}
             </tr>
@@ -1313,7 +1592,7 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
 
             {!collapsed.expense && techLines.map((line) => techRows(line, "expense"))}
 
-            <tr className="budget-row--total">
+            <tr className="budget-row--total budget-row--balance">
               <td>
                 <span className="budget-cat-cell">
                   Итоговый баланс
@@ -1334,6 +1613,90 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
               </td>
               {pageWeeks.map((_, i) => weekTd(pageStart + i, runningValue(pageStart + i)))}
             </tr>
+
+            {(moveLines.deposits.length > 0 || moveLines.credits.length > 0) && (
+              <tr className="budget-row--group budget-row--moves">
+                <td>
+                  <span className="budget-group-cell">
+                    <button
+                      type="button"
+                      className="budget-group-toggle"
+                      aria-label={movesOpen ? "Свернуть движение по вкладам и кредиткам" : "Развернуть движение по вкладам и кредиткам"}
+                      onClick={() => setMovesOpen((value) => !value)}
+                    >
+                      {movesOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                    </button>
+                    Вклады и кредитки
+                  </span>
+                </td>
+                {pageWeeks.map((_, i) => weekTd(pageStart + i, null))}
+              </tr>
+            )}
+            {movesOpen && moveLines.deposits.length > 0 && (
+              <tr className="budget-row--moves-head">
+                <td>Остаток на вкладах</td>
+                {pageWeeks.map((_, i) =>
+                  weekTd(
+                    pageStart + i,
+                    moveTotal(moveLines.deposits.map((line) => line.series.balance[pageStart + i]), pageStart + i)
+                  )
+                )}
+              </tr>
+            )}
+            {movesOpen &&
+              moveLines.deposits.map(({ account, series }) => (
+                <tr key={`move:${account.id}`} className="budget-row--tech-sub budget-row--move">
+                  <td>
+                    <span className="budget-cat-cell">{account.name}</span>
+                  </td>
+                  {pageWeeks.map((_, i) =>
+                    weekTd(
+                      pageStart + i,
+                      <button
+                        type="button"
+                        className="budget-entry-cell"
+                        title="Пополнить или снять: откроется перевод"
+                        onClick={() => openDepositMove(account, pageStart + i)}
+                      >
+                        {moveCell(series.balance[pageStart + i], series.inflow[pageStart + i], series.outflow[pageStart + i], pageStart + i)}
+                      </button>
+                    )
+                  )}
+                </tr>
+              ))}
+            {movesOpen && moveLines.credits.length > 0 && (
+              <tr className="budget-row--moves-head">
+                <td>Долг по кредиткам</td>
+                {pageWeeks.map((_, i) =>
+                  weekTd(
+                    pageStart + i,
+                    moveTotal(
+                      moveLines.credits.map((line) => Math.max(0, -line.series.balance[pageStart + i])),
+                      pageStart + i
+                    )
+                  )
+                )}
+              </tr>
+            )}
+            {movesOpen &&
+              moveLines.credits.map(({ account, series }) => (
+                <tr key={`move:${account.id}`} className="budget-row--tech-sub budget-row--move">
+                  <td>
+                    <span className="budget-cat-cell">{account.name}</span>
+                  </td>
+                  {pageWeeks.map((_, i) =>
+                    weekTd(
+                      pageStart + i,
+                      moveCell(
+                        Math.max(0, -series.balance[pageStart + i]),
+                        series.outflow[pageStart + i],
+                        series.inflow[pageStart + i],
+                        pageStart + i
+                      )
+                    )
+                  )}
+                </tr>
+              ))}
           </tbody>
         </table>
       </div>
@@ -1412,6 +1775,32 @@ export function BudgetTable({ weeks, onEditYear }: BudgetTableProps) {
           error={spendsError}
           onSave={(list) => void handleSaveSpends(list)}
           onCancel={() => setSpendsDraft(null)}
+        />
+      )}
+
+      {factContext !== null && weeks[factContext.weekIdx] && (
+        <FactEntryDialog
+          categories={regularCats}
+          accounts={payAccounts}
+          defaultAccountId={defaultAccountId}
+          initialCategoryId={factContext.categoryId}
+          week={weeks[factContext.weekIdx]}
+          weekNumber={factContext.weekIdx + 1}
+          operations={operations}
+          error={factError}
+          onSave={(upserts, deleteIds) => void handleSaveFact(upserts, deleteIds)}
+          onCancel={() => setFactContext(null)}
+        />
+      )}
+
+      {reconOpen && (
+        <ReconcileDialog
+          accounts={accounts}
+          operations={operations}
+          today={today}
+          error={reconError}
+          onSave={(corrections) => void handleReconcile(corrections)}
+          onCancel={() => setReconOpen(false)}
         />
       )}
 

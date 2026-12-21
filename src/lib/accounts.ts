@@ -360,3 +360,59 @@ export function operationTouchesAccount(operation: Operation, accountId: string)
   if (operation.type !== "transfer") return false;
   return operation.sourceAccountId === accountId || operation.targetAccountId === accountId;
 }
+
+// Движение по одному счёту по неделям (замечание куратора 14.12, пункт 7):
+// остаток на конец каждой недели, приход и расход за неделю. До сегодняшнего
+// дня включительно берётся факт, после — факт и план: так прошлые недели
+// показывают, что было, а будущие — прогноз.
+export interface AccountWeekSeries {
+  balance: number[];
+  inflow: number[];
+  outflow: number[];
+}
+
+function accountDelta(operation: Operation, accountId: string): number {
+  if (operation.accountId !== accountId) return 0;
+  if (operation.type === "transfer") {
+    if (operation.targetAccountId === accountId) return operation.amount;
+    if (operation.sourceAccountId === accountId) return -operation.amount;
+    return 0;
+  }
+  return operation.type === "income" ? operation.amount : -operation.amount;
+}
+
+export function accountWeekSeries(
+  account: Account,
+  operations: Operation[],
+  weeks: { start: string; end: string }[],
+  today: string
+): AccountWeekSeries {
+  const counted = operations.filter(
+    (operation) =>
+      operation.accountId === account.id &&
+      (operation.status === "actual" || (operation.status === "planned" && operation.date > today))
+  );
+  const first = weeks[0]?.start ?? "";
+  let running = account.balance;
+  for (const operation of counted) {
+    if (operation.date < first) running += accountDelta(operation, account.id);
+  }
+  const balance: number[] = [];
+  const inflow: number[] = [];
+  const outflow: number[] = [];
+  for (const week of weeks) {
+    let plus = 0;
+    let minus = 0;
+    for (const operation of counted) {
+      if (operation.date < week.start || operation.date > week.end) continue;
+      const delta = accountDelta(operation, account.id);
+      if (delta > 0) plus += delta;
+      else minus -= delta;
+    }
+    running += plus - minus;
+    balance.push(round(running));
+    inflow.push(round(plus));
+    outflow.push(round(minus));
+  }
+  return { balance, inflow, outflow };
+}

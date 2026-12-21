@@ -2893,3 +2893,180 @@ h1 {
 .cc-dues li {
   font-size: 13px;
 }
+
+/* Замечания куратора 14.12, пункты 7, 13–19 */
+
+/* Строки баланса выделены жёлтым, как в таблице куратора (пункт 16) */
+.budget-row--balance td,
+.budget-row--balance td:first-child {
+  background: #fff3bf;
+}
+.budget-row--balance td.budget-col--current {
+  background: #ffec99;
+}
+.budget-row--balance td.budget-col--gap {
+  background: #ffd8a8;
+}
+
+/* Выбор года в шапке бюджета (пункт 14) */
+.budget-year-select {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  margin-right: 6px;
+}
+
+/* Диапазон недель — кнопка календаря (пункт 15) */
+.budget-range--button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 5px 8px;
+  background: transparent;
+  cursor: pointer;
+}
+.budget-range--button:hover {
+  border-color: var(--line);
+  background: var(--surface);
+  color: var(--text);
+}
+.budget-range-dates {
+  color: var(--muted);
+  font-size: 12px;
+}
+.budget-date-picker {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.budget-toolbar-left {
+  position: relative;
+}
+
+.budget-notice {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1px solid #b2f2bb;
+  border-radius: 6px;
+  background: #ebfbee;
+  font-size: 13px;
+}
+.budget-notice-close {
+  border: none;
+  background: transparent;
+  font-size: 16px;
+  cursor: pointer;
+  color: var(--muted);
+}
+.budget-alert--info {
+  border-color: #a5d8ff;
+  background: #e7f5ff;
+}
+
+/* Движение по вкладам и кредиткам (пункт 7) */
+.budget-row--moves td {
+  border-top: 2px solid var(--line);
+}
+.budget-row--moves-head td {
+  background: #e6fcf5;
+  font-weight: 600;
+}
+.budget-row--moves-head td:first-child {
+  background: #e6fcf5;
+}
+.budget-row--move td {
+  background: #f8fffd;
+}
+
+/* Поле суммы с формулой (пункт 18) */
+.amount-input {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+.amount-input input {
+  width: 100%;
+}
+.amount-input-hint {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 11px;
+  color: var(--muted);
+  pointer-events: none;
+  background: var(--surface);
+  padding-left: 4px;
+}
+.amount-input-hint--bad {
+  color: var(--expense);
+}
+
+/* Окно факта и сверка остатков (пункты 17, 19) */
+.fact-row {
+  grid-template-columns: 1fr 1fr 2fr 32px;
+}
+.recon-row {
+  grid-template-columns: 1.4fr 1fr 1.2fr 0.9fr;
+}
+.recon-name {
+  font-weight: 600;
+}
+.recon-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+.modal-sub {
+  font-weight: 400;
+  color: var(--muted);
+  font-size: 14px;
+}
+.settings-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14px;
+}
+.settings-toggle input {
+  margin-top: 3px;
+}
+.year-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+.year-chip {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 13px;
+  background: var(--surface);
+}
+.year-chip--current {
+  border-color: var(--primary);
+  font-weight: 600;
+}
+
+.settings-subtitle {
+  margin: 14px 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.operation-popover-row .amount-input {
+  flex: 1 1 auto;
+}

@@ -6,6 +6,8 @@ import { repaymentDraft } from "../lib/credit";
 import { accountsInGroup } from "../lib/accounts";
 import { formatMoney } from "../lib/finance";
 import { newId, shortDate, todayIso } from "../lib/dates";
+import { AmountInput } from "./AmountInput";
+import { parseAmount } from "../lib/amount";
 
 type RepayCardDialogProps = {
   account: Account; // счёт кредитки
@@ -47,7 +49,7 @@ export function RepayCardDialog({
     setDate(repaymentDraft(state, today, next === "planned" ? "planned" : "actual").date);
   };
 
-  const nAmount = Number(amount);
+  const nAmount = parseAmount(amount) ?? NaN;
   const source = sources.find((item) => item.id === sourceId) ?? null;
 
   const problems: string[] = [];
@@ -114,14 +116,7 @@ export function RepayCardDialog({
 
           <label className="field">
             <span>Сумма, ₽</span>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              autoFocus
-            />
+            <AmountInput value={amount} onChange={setAmount} autoFocus />
           </label>
           <p className="field-note">
             {initial.target === "due"
