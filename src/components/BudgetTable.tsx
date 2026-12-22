@@ -1280,6 +1280,7 @@ export function BudgetTable({ weeks, year, years, focusDate, onSelectYear }: Bud
           >
             <ChevronRight size={16} />
           </button>
+          <span className="budget-range-wrap">
           <button
             type="button"
             className="budget-range budget-range--button"
@@ -1307,6 +1308,7 @@ export function BudgetTable({ weeks, year, years, focusDate, onSelectYear }: Bud
               event.target.value = "";
             }}
           />
+          </span>
         </div>
 
         <div className="budget-toolbar-right">

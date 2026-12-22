@@ -4,6 +4,7 @@ import {
   daysInYear,
   depositForecast,
   depositInterest,
+  estimateInterest,
   interestPlanId,
   isInterestPlanId,
   plannedInterest
@@ -305,5 +306,61 @@ describe("plannedInterest", () => {
     const plan = plannedInterest(planned, 100000, [], "2026-01-01", "2026-01-31");
     expect(plan[0].id).toBe("dep-interest:dep:2026-01-31");
     expect(isInterestPlanId(plan[0].id)).toBe(true);
+  });
+});
+
+describe("estimateInterest: прогноз от фактического остатка", () => {
+  const base: Deposit = {
+    accountId: "dep",
+    rate: 12,
+    openDate: "2026-01-01",
+    closeDate: "2027-06-30",
+    capitalization: "monthly",
+    planInterest: false
+  };
+
+  it("ежемесячная капитализация — до конца текущего месяца", () => {
+    const estimate = estimateInterest(base, 100000, [], "2026-12-21");
+    // 10 дней (22–31 декабря): 100000 × 12% / 365 × 10
+    expect(estimate).toEqual({ until: "2026-12-31", amount: 328.77, kind: "month" });
+  });
+
+  it("капитализация в конце срока — до даты закрытия", () => {
+    const estimate = estimateInterest(
+      { ...base, capitalization: "end", closeDate: "2027-01-10" },
+      100000,
+      [],
+      "2026-12-31"
+    );
+    expect(estimate).toEqual({ until: "2027-01-10", amount: 328.77, kind: "close" });
+  });
+
+  it("учитывает плановое пополнение, но не прошлый план", () => {
+    const leg = (date: string, status: Operation["status"]): Operation => ({
+      id: date,
+      date,
+      type: "transfer",
+      status,
+      categoryId: null,
+      accountId: "dep",
+      amount: 36500,
+      description: "",
+      sourceAccountId: "main",
+      targetAccountId: "dep",
+      transferId: date
+    });
+    const estimate = estimateInterest(
+      { ...base, rate: 10 },
+      0,
+      [leg("2026-12-26", "planned"), leg("2026-12-01", "planned")],
+      "2026-12-21"
+    );
+    // 36500 × 10% / 365 = 10 в день, с 26 по 31 декабря — 6 дней
+    expect(estimate?.amount).toBe(60);
+  });
+
+  it("вклад без ставки или закрытый — прогноза нет", () => {
+    expect(estimateInterest({ ...base, rate: 0 }, 1000, [], "2026-12-21")).toBeNull();
+    expect(estimateInterest({ ...base, closeDate: "2026-12-01" }, 1000, [], "2026-12-21")).toBeNull();
   });
 });

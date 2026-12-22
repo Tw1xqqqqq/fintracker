@@ -6,11 +6,12 @@ import { newId, todayIso } from "../lib/dates";
 
 export const DEFAULT_CAPITALIZATION: Capitalization = "monthly";
 
-const CAPITALIZATION_LABELS: Record<Capitalization, string> = {
-  none: "Нет: проценты отдельно",
-  monthly: "Ежемесячно",
-  end: "В конце срока"
-};
+// Замечание куратора 14.12, пункт 5: ежедневный расчёт убран, предварительный
+// расчёт остаётся для ежемесячной капитализации и капитализации в конце срока.
+const CAPITALIZATION_OPTIONS: { value: Capitalization; label: string }[] = [
+  { value: "monthly", label: "Ежемесячно" },
+  { value: "end", label: "В конце срока" }
+];
 
 type DepositFormProps = {
   account: Account | null;
@@ -36,7 +37,7 @@ export function DepositForm({
   const [openDate, setOpenDate] = useState(deposit?.openDate ?? todayIso());
   const [closeDate, setCloseDate] = useState(deposit?.closeDate ?? "");
   const [capitalization, setCapitalization] = useState<Capitalization>(
-    deposit?.capitalization ?? DEFAULT_CAPITALIZATION
+    deposit?.capitalization === "none" ? "end" : deposit?.capitalization ?? DEFAULT_CAPITALIZATION
   );
   const [touched, setTouched] = useState(false);
   // Статья «Копилка», с которой связан вклад (двойная запись).
@@ -167,9 +168,9 @@ export function DepositForm({
                 value={capitalization}
                 onChange={(e) => setCapitalization(e.target.value as Capitalization)}
               >
-                {(Object.keys(CAPITALIZATION_LABELS) as Capitalization[]).map((key) => (
-                  <option key={key} value={key}>
-                    {CAPITALIZATION_LABELS[key]}
+                {CAPITALIZATION_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
                   </option>
                 ))}
               </select>
@@ -177,9 +178,9 @@ export function DepositForm({
           </div>
 
           <p className="panel-lead">
-            Проценты начисляются каждый день от остатка на конец дня, год берётся фактический.
-            Пополнения и снятия заносятся переводами между своим счётом и вкладом. Дату закрытия
-            можно не указывать, тогда вклад считается бессрочным.
+            Программа показывает примерный прогноз процентов: до конца месяца при ежемесячной
+            капитализации или к дате закрытия. Фактические пополнения, снятия и проценты вносятся
+            на экране «Депозиты» по данным банка. Дату закрытия можно не указывать.
           </p>
 
           {touched && !isValid && <p className="error-text">{problems[0]}</p>}

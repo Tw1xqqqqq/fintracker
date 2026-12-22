@@ -16,7 +16,8 @@ import {
   listAccounts,
   listCategories,
   insertImportedOperations,
-  listOperations
+  listOperations,
+  regenerateCardRepayments
 } from "../lib/repository";
 import { todayIso } from "../lib/dates";
 
@@ -131,6 +132,8 @@ export function ImportScreen() {
           description: row.description
         }))
       );
+      // Импорт выписки по кредитке пересчитывает график погашений (BUG-11).
+      if (inserted > 0) await regenerateCardRepayments();
       setImportedCount(inserted);
       setDuplicateCount(duplicates);
       setRows([]);

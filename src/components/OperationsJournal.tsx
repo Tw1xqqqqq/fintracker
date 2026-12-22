@@ -42,6 +42,7 @@ import {
   listAccounts,
   listCategories,
   listOperations,
+  regenerateCardRepayments,
   updateRecurringOccurrence,
   upsertOperation
 } from "../lib/repository";
@@ -305,6 +306,7 @@ export function OperationsJournal() {
           description: planned.description
         });
       }
+      await regenerateCardRepayments();
       await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -320,6 +322,8 @@ export function OperationsJournal() {
       } else {
         await upsertOperation(operation);
       }
+      // Трата или погашение по кредитке меняют график погашений (BUG-11).
+      await regenerateCardRepayments();
       setFormOpen(false);
       await reload();
     } catch (err) {
@@ -331,6 +335,7 @@ export function OperationsJournal() {
   const handleDelete = async (id: string) => {
     try {
       await deleteOperation(id);
+      await regenerateCardRepayments();
       setFormOpen(false);
       setMenuFor(null);
       await reload();

@@ -268,3 +268,47 @@ export function plannedInterest(
   }
   return plan;
 }
+
+// Предварительный расчёт процентов (замечания куратора 14.12, пункты 5 и 28).
+// Ежедневное начисление на экране больше не показывается: прошлые проценты
+// пользователь вносит фактом по данным банка, они уже в остатке вклада.
+// Прогноз считается от сегодняшнего фактического остатка с учётом плановых
+// пополнений и снятий: при ежемесячной капитализации — до конца текущего
+// месяца, при капитализации в конце срока — до даты закрытия.
+export interface InterestEstimate {
+  until: string; // до какой даты прогноз
+  amount: number; // ожидаемые проценты, ≈
+  kind: "month" | "close";
+}
+
+function monthEnd(date: string): string {
+  const d = parse(date);
+  return iso(new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)));
+}
+
+export function estimateInterest(
+  deposit: Deposit,
+  balanceNow: number,
+  operations: Operation[],
+  today: string
+): InterestEstimate | null {
+  if (deposit.rate <= 0) return null;
+  if (deposit.closeDate && deposit.closeDate <= today) return null;
+  const byClose = deposit.capitalization !== "monthly" && deposit.closeDate;
+  const until = byClose ? (deposit.closeDate as string) : monthEnd(today);
+  const closeLimited = deposit.closeDate && deposit.closeDate < until ? deposit.closeDate : until;
+  const future = operations.filter((operation) => operation.status === "planned" && operation.date > today);
+  const from = addDays(today, 1);
+  if (closeLimited < from) return { until: closeLimited, amount: 0, kind: byClose ? "close" : "month" };
+  // Капитализация внутри периода прогноза не нужна: проценты за период
+  // небольшие, а прогноз и так примерный.
+  const result = depositInterest(
+    { ...deposit, openDate: from, capitalization: "none" },
+    balanceNow,
+    future,
+    from,
+    closeLimited,
+    { statuses: ["planned"] }
+  );
+  return { until: closeLimited, amount: result.accrued, kind: byClose ? "close" : "month" };
+}

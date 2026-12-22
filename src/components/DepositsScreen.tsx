@@ -1,32 +1,36 @@
 import { useEffect, useMemo, useState } from "react";
-import { Plus } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus } from "lucide-react";
 import type { Account, Deposit, Operation } from "../types";
-import type { DepositForecast } from "../lib/deposit";
-import { depositForecast } from "../lib/deposit";
-import { formatMoney } from "../lib/finance";
+import type { InterestEstimate } from "../lib/deposit";
+import { estimateInterest } from "../lib/deposit";
+import { computeAccountBalances, formatMoney } from "../lib/finance";
 import { shortDate, todayIso } from "../lib/dates";
 import { deleteBlockedMessage, errorText } from "../lib/usage";
 import {
   accountUsage,
   deleteAccount,
   deleteDeposit,
+  getSetting,
   listAccounts,
+  listCategories,
   listDeposits,
   listOperations,
   regenerateDepositInterest,
   upsertAccount,
-  upsertDeposit
+  upsertDeposit,
+  upsertOperation
 } from "../lib/repository";
 import { DepositForm, DEFAULT_CAPITALIZATION } from "./DepositForm";
-import { computeAccountBalances } from "../lib/finance";
+import { DepositFactDialog } from "./DepositFactDialog";
+import type { DepositFactKind } from "./DepositFactDialog";
 
 const CAPITALIZATION_SHORT: Record<Deposit["capitalization"], string> = {
-  none: "без капитализации",
+  none: "капитализация в конце срока",
   monthly: "капитализация ежемесячно",
   end: "капитализация в конце срока"
 };
 
-// Расчёт процентов приблизительный: банк может считать по своим правилам
+// Прогноз процентов приблизительный: банк может считать по своим правилам
 // округления, поэтому суммы помечаются «≈».
 const APPROX_HINT = "Расчёт примерный: банк может округлять иначе";
 
@@ -34,14 +38,17 @@ type Row = {
   account: Account;
   deposit: Deposit;
   configured: boolean;
-  balance: number;
-  forecast: DepositForecast;
+  balance: number; // фактический остаток: старт + пополнения, снятия и внесённые проценты
+  estimate: InterestEstimate | null;
+  moves: Operation[]; // движение по вкладу, новые сверху
 };
 
 export function DepositsScreen() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [deposits, setDeposits] = useState<Deposit[]>([]);
   const [operations, setOperations] = useState<Operation[]>([]);
+  const [primaryId, setPrimaryId] = useState<string | null>(null);
+  const [savingsArticleId, setSavingsArticleId] = useState("tech-savings");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -49,20 +56,30 @@ export function DepositsScreen() {
   const [editing, setEditing] = useState<Row | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
+  // Ручной ввод движения: пополнение, снятие, проценты.
+  const [fact, setFact] = useState<{ kind: DepositFactKind; row: Row } | null>(null);
+  const [factError, setFactError] = useState<string | null>(null);
+  const [openMoves, setOpenMoves] = useState<Set<string>>(new Set());
+
   const today = todayIso();
 
   async function reload() {
     setLoading(true);
     setError(null);
     try {
-      const [accs, depositList, ops] = await Promise.all([
+      const [accs, depositList, ops, primary, cats] = await Promise.all([
         listAccounts(),
         listDeposits(),
-        listOperations()
+        listOperations(),
+        getSetting("primaryAccountId"),
+        listCategories()
       ]);
       setAccounts(accs);
       setDeposits(depositList);
       setOperations(ops);
+      setPrimaryId(primary);
+      const article = cats.find((item) => item.technical === "savings");
+      if (article) setSavingsArticleId(article.id);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -91,21 +108,29 @@ export function DepositsScreen() {
             capitalization: DEFAULT_CAPITALIZATION,
             planInterest: false
           };
+        const balance = balances.get(account.id) ?? account.balance;
+        const moves = operations
+          .filter((operation) => operation.accountId === account.id && !operation.id.startsWith("dep-interest:"))
+          .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
         return {
           account,
           deposit,
           configured: Boolean(saved),
-          balance: balances.get(account.id) ?? account.balance,
-          forecast: depositForecast(deposit, account.balance, operations, today)
+          balance,
+          estimate: saved ? estimateInterest(deposit, balance, operations.filter((op) => op.accountId === account.id), today) : null,
+          moves
         };
       });
   }, [accounts, deposits, operations, today]);
 
   const totalBalance = rows.reduce((sum, row) => sum + row.balance, 0);
-  const totalThisMonth = rows.reduce((sum, row) => sum + row.forecast.accruedThisMonth, 0);
+  const totalMonth = rows.reduce(
+    (sum, row) => sum + (row.estimate && row.estimate.kind === "month" ? row.estimate.amount : 0),
+    0
+  );
   const nearestClose = rows
     .map((row) => row.deposit.closeDate)
-    .filter((date): date is string => date !== null && date >= today)
+    .filter((date): date is string => Boolean(date) && (date as string) >= today)
     .sort()[0];
 
   const openNew = () => {
@@ -120,11 +145,23 @@ export function DepositsScreen() {
     setFormOpen(true);
   };
 
+  const openFact = (kind: DepositFactKind, row: Row) => {
+    setFactError(null);
+    setFact({ kind, row });
+  };
+
+  const toggleMoves = (id: string) =>
+    setOpenMoves((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
   const handleSave = async (account: Account, deposit: Deposit) => {
     try {
       await upsertAccount(account);
       await upsertDeposit(deposit);
-      // Ставка, даты и переключатель меняют ожидаемые проценты — план пересобирается.
       await regenerateDepositInterest();
       setFormOpen(false);
       await reload();
@@ -150,7 +187,33 @@ export function DepositsScreen() {
     }
   };
 
+  const handleFact = async (operation: Operation) => {
+    try {
+      await upsertOperation(operation);
+      setFact(null);
+      await reload();
+    } catch (err) {
+      setFactError(errorText(err));
+    }
+  };
+
   const approx = (value: number) => `≈ ${formatMoney(value)}`;
+  const accountName = (id: string | null | undefined) => accounts.find((item) => item.id === id)?.name ?? "—";
+
+  // Строка движения: что произошло и со знаком для вклада.
+  const moveLabel = (operation: Operation, depositId: string) => {
+    if (operation.type === "transfer") {
+      const incoming = operation.targetAccountId === depositId;
+      return {
+        text: incoming
+          ? `Пополнение с «${accountName(operation.sourceAccountId)}»`
+          : `Снятие на «${accountName(operation.targetAccountId)}»`,
+        sign: incoming ? 1 : -1
+      };
+    }
+    if (operation.type === "income") return { text: operation.description || "Проценты", sign: 1 };
+    return { text: operation.description || "Списание", sign: -1 };
+  };
 
   return (
     <div className="cc-page">
@@ -160,9 +223,9 @@ export function DepositsScreen() {
           <span className="cc-summary-value">{formatMoney(totalBalance)}</span>
         </div>
         <div className="cc-summary-item">
-          <span className="cc-summary-label">Начислено за месяц</span>
+          <span className="cc-summary-label">Ожидается процентов до конца месяца</span>
           <span className="cc-summary-value amount--income" title={APPROX_HINT}>
-            {approx(totalThisMonth)}
+            {approx(totalMonth)}
           </span>
         </div>
         <div className="cc-summary-item">
@@ -176,8 +239,8 @@ export function DepositsScreen() {
           <div>
             <h2 className="panel-title">Депозиты</h2>
             <p className="panel-lead">
-              Остаток, ставка и начисленные проценты по каждому вкладу. Суммы процентов помечены
-              «≈»: расчёт примерный.
+              Остаток считается по фактическим пополнениям, снятиям и процентам, которые вы вносите
+              по данным банка. Прогноз процентов помечен «≈».
             </p>
           </div>
           {!error && (
@@ -197,16 +260,16 @@ export function DepositsScreen() {
         ) : (
           <ul className="acc-list">
             {rows.map((row) => {
-              const { account, deposit, configured, balance, forecast } = row;
+              const { account, deposit, configured, balance, estimate, moves } = row;
+              const isClosed = Boolean(deposit.closeDate && deposit.closeDate < today);
+              const movesOpen = openMoves.has(account.id);
               return (
                 <li key={account.id}>
-                  <button type="button" className="acc-item cc-item" onClick={() => openEdit(row)}>
+                  <div className="acc-item cc-item">
                     <span className="cc-head">
                       <span className="acc-name">{account.name}</span>
-                      <span
-                        className={`cc-status cc-status--${forecast.isClosed ? "clear" : "period"}`}
-                      >
-                        {forecast.isClosed ? "Срок истёк" : configured ? "Открыт" : "Без условий"}
+                      <span className={`cc-status cc-status--${isClosed ? "clear" : "due"}`}>
+                        {isClosed ? "Срок истёк" : configured ? "Открыт" : "Без условий"}
                       </span>
                     </span>
 
@@ -217,39 +280,62 @@ export function DepositsScreen() {
                       {configured && (
                         <span className="cc-muted">
                           {deposit.rate}% годовых · {CAPITALIZATION_SHORT[deposit.capitalization]}
+                          {deposit.closeDate ? ` · до ${shortDate(deposit.closeDate)}` : " · без срока"}
                         </span>
                       )}
                     </span>
 
                     {!configured ? (
-                      <span className="cc-line cc-warn">
-                        Укажите ставку и даты, чтобы считать проценты.
+                      <span className="cc-line cc-warn">Укажите ставку, чтобы видеть прогноз процентов.</span>
+                    ) : estimate ? (
+                      <span className="cc-line" title={APPROX_HINT}>
+                        {estimate.kind === "month" ? "До конца месяца" : `К закрытию ${shortDate(estimate.until)}`}{" "}
+                        ожидается <strong>{approx(estimate.amount)}</strong> процентов
                       </span>
-                    ) : (
-                      <>
-                        <span className="cc-line" title={APPROX_HINT}>
-                          Начислено с открытия <strong>{approx(forecast.accruedToDate)}</strong> · за
-                          текущий месяц <strong>{approx(forecast.accruedThisMonth)}</strong>
-                        </span>
-                        <span className="cc-line cc-muted" title={APPROX_HINT}>
-                          {deposit.closeDate ? (
-                            <>
-                              К закрытию {shortDate(deposit.closeDate)}:{" "}
-                              {forecast.accruedToClose === null
-                                ? "—"
-                                : approx(forecast.accruedToClose)}{" "}
-                              процентов, остаток{" "}
-                              {forecast.closeBalance === null
-                                ? "—"
-                                : approx(forecast.closeBalance)}
-                            </>
-                          ) : (
-                            <>Вклад без срока: дата закрытия не указана</>
-                          )}
-                        </span>
-                      </>
+                    ) : null}
+
+                    <span className="cc-actions">
+                      <button type="button" className="intro-secondary" onClick={() => openFact("in", row)}>
+                        Пополнить
+                      </button>
+                      <button type="button" className="intro-secondary" onClick={() => openFact("out", row)}>
+                        Снять
+                      </button>
+                      <button type="button" className="intro-secondary" onClick={() => openFact("interest", row)}>
+                        Проценты
+                      </button>
+                      <button type="button" className="intro-secondary" onClick={() => openEdit(row)}>
+                        Настройки вклада
+                      </button>
+                    </span>
+
+                    {moves.length > 0 && (
+                      <button type="button" className="dep-moves-toggle" onClick={() => toggleMoves(account.id)}>
+                        {movesOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                        Движение по вкладу ({moves.length})
+                      </button>
                     )}
-                  </button>
+                    {movesOpen && (
+                      <ul className="dep-moves">
+                        {moves.map((operation) => {
+                          const { text, sign } = moveLabel(operation, account.id);
+                          return (
+                            <li key={operation.id} className={operation.status === "planned" ? "dep-move--planned" : undefined}>
+                              <span>{shortDate(operation.date)}</span>
+                              <span>
+                                {text}
+                                {operation.status === "planned" && " · план"}
+                              </span>
+                              <span className={sign > 0 ? "amount--income" : "amount--expense"}>
+                                {sign > 0 ? "+" : "−"}
+                                {formatMoney(operation.amount)}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
                 </li>
               );
             })}
@@ -265,6 +351,20 @@ export function DepositsScreen() {
           onSave={handleSave}
           onDelete={handleDelete}
           onCancel={() => setFormOpen(false)}
+        />
+      )}
+
+      {fact && (
+        <DepositFactDialog
+          kind={fact.kind}
+          deposit={fact.row.account}
+          accounts={accounts}
+          primaryAccountId={primaryId}
+          articleId={fact.row.deposit.categoryId || savingsArticleId}
+          today={today}
+          error={factError}
+          onSave={(operation) => void handleFact(operation)}
+          onCancel={() => setFact(null)}
         />
       )}
     </div>
