@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react";
 import { X } from "lucide-react";
 import type { Account, Operation } from "../types";
+import { currencySymbol } from "../lib/currency";
 import type { CreditCardState } from "../lib/credit";
 import { repaymentDraft } from "../lib/credit";
 import { accountsInGroup } from "../lib/accounts";
@@ -115,7 +116,7 @@ export function RepayCardDialog({
           </div>
 
           <label className="field">
-            <span>Сумма, ₽</span>
+            <span>Сумма, {currencySymbol()}</span>
             <AmountInput value={amount} onChange={setAmount} autoFocus />
           </label>
           <p className="field-note">

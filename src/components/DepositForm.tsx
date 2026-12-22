@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Trash2, X } from "lucide-react";
 import type { Account, Capitalization, Category, Deposit } from "../types";
+import { currencySymbol } from "../lib/currency";
 import { listCategories } from "../lib/repository";
 import { newId, todayIso } from "../lib/dates";
 
@@ -113,7 +114,7 @@ export function DepositForm({
 
           <div className="op-form-grid">
             <label className="field">
-              <span>Сумма на дату открытия, ₽</span>
+              <span>Сумма на дату открытия, {currencySymbol()}</span>
               <input
                 type="number"
                 min="0"

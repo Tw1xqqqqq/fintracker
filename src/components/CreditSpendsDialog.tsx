@@ -1,6 +1,7 @@
 import { FormEvent, useMemo, useState } from "react";
 import { Plus, Trash2, X } from "lucide-react";
 import type { Account, Category, CreditCard, Operation } from "../types";
+import { currencySymbol } from "../lib/currency";
 import { creditCardState, defaultDueDate } from "../lib/credit";
 import { formatMoney } from "../lib/finance";
 import { newId, shortDate } from "../lib/dates";
@@ -199,7 +200,7 @@ export function CreditSpendsDialog({
           <div className="spend-table" role="table">
             <div className="spend-row spend-row--head" role="row">
               <span>Статья</span>
-              <span>Сумма, ₽</span>
+              <span>Сумма, {currencySymbol()}</span>
               <span>Дата траты</span>
               <span>Погасить до</span>
               <span>Комментарий</span>

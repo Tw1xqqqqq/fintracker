@@ -9,6 +9,7 @@ import {
   setSetting,
   upsertAccount
 } from "./lib/repository";
+import { applyCurrency, CURRENCY_SETTING } from "./lib/currency";
 import { newId } from "./lib/dates";
 
 export type AppState = {
@@ -27,6 +28,8 @@ export function App() {
 
   async function load() {
     try {
+      // Валюта нужна до первой отрисовки сумм.
+      applyCurrency(await getSetting(CURRENCY_SETTING));
       const accounts = await listAccounts();
       if (accounts.length === 0) {
         setStatus({ kind: "onboarding" });

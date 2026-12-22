@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Pencil } from "lucide-react";
 import type { Account } from "../types";
 import { getSetting, listAccounts, setSetting } from "../lib/repository";
+import { applyCurrency, CURRENCIES, CURRENCY_SETTING, currentCurrency } from "../lib/currency";
 import { formatLongDate } from "../lib/dates";
 import { errorText } from "../lib/usage";
 
@@ -19,6 +20,7 @@ export function AccountingSettings({ onChanged }: AccountingSettingsProps) {
   const [editing, setEditing] = useState(false);
   const [draftDate, setDraftDate] = useState("");
   const [draftPrimary, setDraftPrimary] = useState("");
+  const [draftCurrency, setDraftCurrency] = useState<string>("RUB");
 
   async function load() {
     setLoading(true);
@@ -44,6 +46,7 @@ export function AccountingSettings({ onChanged }: AccountingSettingsProps) {
   const startEdit = () => {
     setDraftDate(startDate);
     setDraftPrimary(primaryId);
+    setDraftCurrency(currentCurrency().code);
     setEditing(true);
   };
 
@@ -53,6 +56,8 @@ export function AccountingSettings({ onChanged }: AccountingSettingsProps) {
       if (draftPrimary) {
         await setSetting("primaryAccountId", draftPrimary);
       }
+      await setSetting(CURRENCY_SETTING, draftCurrency);
+      applyCurrency(draftCurrency);
       setEditing(false);
       await load();
       onChanged();
@@ -61,6 +66,7 @@ export function AccountingSettings({ onChanged }: AccountingSettingsProps) {
     }
   };
 
+  const currency = currentCurrency();
   const primaryName = accounts.find((account) => account.id === primaryId)?.name ?? "—";
 
   return (
@@ -68,7 +74,7 @@ export function AccountingSettings({ onChanged }: AccountingSettingsProps) {
       <div className="panel-head">
         <div>
           <h2 className="panel-title">Параметры учёта</h2>
-          <p className="panel-lead">Основной счёт и дата начала учёта.</p>
+          <p className="panel-lead">Основной счёт, дата начала учёта и валюта.</p>
         </div>
         {!error && !loading && !editing && (
           <button type="button" className="intro-secondary" onClick={startEdit}>
@@ -105,8 +111,19 @@ export function AccountingSettings({ onChanged }: AccountingSettingsProps) {
               <span>Начало учёта</span>
               <input type="date" value={draftDate} onChange={(e) => setDraftDate(e.target.value)} />
             </label>
+            <label className="field">
+              <span>Валюта бюджета</span>
+              <select value={draftCurrency} onChange={(e) => setDraftCurrency(e.target.value)}>
+                {CURRENCIES.map((item) => (
+                  <option key={item.code} value={item.code}>
+                    {item.name}, {item.symbol}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
-          <p className="panel-lead">Название счёта меняется в разделе «Счета» ниже.</p>
+          <p className="panel-lead">Название счёта меняется в разделе «Счета» ниже. При смене валюты меняется только
+            обозначение, введённые суммы не пересчитываются.</p>
           <div className="modal-actions">
             <span />
             <div className="modal-actions-right">
@@ -128,6 +145,12 @@ export function AccountingSettings({ onChanged }: AccountingSettingsProps) {
           <div>
             <dt>Начало учёта</dt>
             <dd>{formatLongDate(startDate)}</dd>
+          </div>
+          <div>
+            <dt>Валюта бюджета</dt>
+            <dd>
+              {currency.name}, {currency.symbol}
+            </dd>
           </div>
         </dl>
       )}

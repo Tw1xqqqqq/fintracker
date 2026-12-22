@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react";
 import { Plus, Trash2, X } from "lucide-react";
 import type { Account, Category, Operation } from "../types";
+import { currencySymbol } from "../lib/currency";
 import type { Week } from "../lib/finance";
 import { confirmedOperationId, formatMoney } from "../lib/finance";
 import { parseAmount } from "../lib/amount";
@@ -201,7 +202,7 @@ export function FactEntryDialog({
 
           <div className="spend-table" role="table">
             <div className="spend-row fact-row spend-row--head" role="row">
-              <span>Сумма, ₽</span>
+              <span>Сумма, {currencySymbol()}</span>
               <span>Дата</span>
               <span>Комментарий</span>
               <span />

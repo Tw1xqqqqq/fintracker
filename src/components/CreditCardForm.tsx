@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Trash2, X } from "lucide-react";
 import type { Account, Category, CreditCard } from "../types";
+import { currencySymbol } from "../lib/currency";
 import { listCategories } from "../lib/repository";
 import { newId } from "../lib/dates";
 import { DEFAULT_GRACE_DAYS } from "../lib/credit";
@@ -106,11 +107,11 @@ export function CreditCardForm({ account, card, error, onSave, onDelete, onCance
 
           <div className="op-form-grid">
             <label className="field">
-              <span>Кредитный лимит, ₽</span>
+              <span>Кредитный лимит, {currencySymbol()}</span>
               <input type="number" min="0" step="0.01" value={limit} onChange={(e) => setLimit(e.target.value)} />
             </label>
             <label className="field">
-              <span>Долг на начало учёта, ₽</span>
+              <span>Долг на начало учёта, {currencySymbol()}</span>
               <input
                 type="number"
                 min="0"

@@ -67,20 +67,21 @@ import { FactEntryDialog } from "./FactEntryDialog";
 import { ReconcileDialog } from "./ReconcileDialog";
 import type { Correction } from "./ReconcileDialog";
 import { copyPlanFromPreviousYear, hasOwnPlan, yearOf, yearRange } from "../lib/budgetYears";
+import { withSymbol } from "../lib/currency";
 import { defaultDateInWeek, newId, shortDate, todayIso } from "../lib/dates";
 import { deleteBlockedMessage, errorText } from "../lib/usage";
 
 const PAGE_SIZE = 6;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
-// Суммы в таблице — без группировки и с «₽», как в макете (35000₽).
+// Суммы в таблице — без группировки, обозначение валюты вплотную, как в макете (35000₽).
 const fmtPlain = new Intl.NumberFormat("ru-RU", {
   maximumFractionDigits: 0,
   useGrouping: false
 });
 
 function money(value: number): string {
-  return `${fmtPlain.format(value)}₽`;
+  return withSymbol(fmtPlain.format(value));
 }
 
 function planKey(weekStart: string, categoryId: string) {
@@ -1069,7 +1070,7 @@ export function BudgetTable({ weeks, year, years, focusDate, onSelectYear }: Bud
     // Отклонение от плана — опция в настройках (пункт 17), по умолчанию скрыто.
     if (!showDelta) return null;
     if (delta === 0) {
-      return <span className="budget-cell-sub budget-cell-sub--muted">0₽ к плану</span>;
+      return <span className="budget-cell-sub budget-cell-sub--muted">{money(0)} к плану</span>;
     }
     const good = type === "expense" ? delta < 0 : delta > 0;
     return (

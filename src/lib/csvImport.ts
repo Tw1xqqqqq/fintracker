@@ -1,3 +1,4 @@
+import { stripCurrency } from "./currency";
 import type { Account, Category, Operation } from "../types";
 
 // --- Декодирование файла: utf-8, при мусоре пробуем windows-1251 (банки её любят).
@@ -83,7 +84,7 @@ export function parseAmount(raw: string): number | null {
     negative = true;
     s = s.slice(1, -1);
   }
-  s = s.replace(/[\s  ]/g, "").replace(/₽|руб\.?|rub/gi, "");
+  s = stripCurrency(s.replace(/[\s  ]/g, ""));
   if (s.startsWith("-")) {
     negative = true;
     s = s.slice(1);

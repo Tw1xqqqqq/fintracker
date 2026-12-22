@@ -1,6 +1,7 @@
 import { FormEvent, useState } from "react";
 import { X } from "lucide-react";
 import type { Account, Operation } from "../types";
+import { currencySymbol } from "../lib/currency";
 import { accountsInGroup } from "../lib/accounts";
 import { parseAmount } from "../lib/amount";
 import { newId } from "../lib/dates";
@@ -109,7 +110,7 @@ export function DepositFactDialog({
         <form className="op-form" onSubmit={handleSubmit}>
           <div className="op-form-grid">
             <label className="field">
-              <span>Сумма, ₽</span>
+              <span>Сумма, {currencySymbol()}</span>
               <AmountInput value={amount} onChange={setAmount} autoFocus placeholder="0" />
             </label>
             <label className="field">

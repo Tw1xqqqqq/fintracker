@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { getSetting, regenerateRecurringOperations, setSetting } from "../lib/repository";
 import { availableYears, MAX_YEARS_AHEAD, yearOf } from "../lib/budgetYears";
+import { currencySymbol } from "../lib/currency";
 import { errorText } from "../lib/usage";
 
 const CURRENT_YEAR = new Date().getFullYear();
@@ -118,7 +119,7 @@ export function BudgetSettings() {
             />
             <span>
               Показывать отклонение факта от плана
-              <span className="field-note"> Под суммой факта появится «+N ₽ к плану».</span>
+              <span className="field-note"> Под суммой факта появится «+N {currencySymbol()} к плану».</span>
             </span>
           </label>
         </>
