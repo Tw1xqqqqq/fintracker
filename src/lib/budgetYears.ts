@@ -11,8 +11,11 @@ export function yearOf(isoDate: string): number {
   return Number(isoDate.slice(0, 4));
 }
 
-export function yearRange(year: number): { start: string; end: string } {
-  return { start: `${year}-01-01`, end: `${year}-12-31` };
+// Год, в котором начат учёт, открывается с даты начала учёта: иначе после
+// перехода на другой год и обратно сетка недель сдвинулась бы.
+export function yearRange(year: number, accountingStart = ""): { start: string; end: string } {
+  const start = accountingStart && yearOf(accountingStart) === year ? accountingStart : `${year}-01-01`;
+  return { start, end: `${year}-12-31` };
 }
 
 // Какие годы можно выбрать: от года начала учёта до текущего года или до
@@ -30,12 +33,20 @@ export function availableYears(
   return years;
 }
 
-// Наступил новый год, а в бюджете открыт прошлый календарный год: бюджет сам
-// переходит на текущий. Год с нестандартными границами не трогаем.
-export function autoAdvanceYear(fyStart: string, fyEnd: string, today: string): number | null {
-  const isCalendarYear = fyStart.endsWith("-01-01") && fyEnd.endsWith("-12-31");
-  if (!isCalendarYear || fyEnd >= today) return null;
-  return yearOf(today);
+// Наступил новый год, а в бюджете открыт прошлый: бюджет сам переходит на
+// текущий. Первый год может начинаться не с января, а с даты начала учёта.
+// Год с нестандартным концом не трогаем. Переход делается один раз за год
+// (lastAutoYear), чтобы в январе можно было вернуться и дозаполнить декабрь.
+export function autoAdvanceYear(
+  fyStart: string,
+  fyEnd: string,
+  today: string,
+  lastAutoYear: number | null = null
+): number | null {
+  const isOneYear = yearOf(fyStart) === yearOf(fyEnd) && fyEnd.endsWith("-12-31");
+  if (!isOneYear || fyEnd >= today) return null;
+  const current = yearOf(today);
+  return lastAutoYear !== null && lastAutoYear >= current ? null : current;
 }
 
 // Идентификатор ручного плана в ячейке бюджета (как в BudgetTable).

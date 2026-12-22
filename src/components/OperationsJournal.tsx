@@ -561,7 +561,10 @@ export function OperationsJournal() {
                       {day.items.map((op) => {
                         const category = op.categoryId ? categoryMap.get(op.categoryId) : null;
                         const name =
-                          op.type === "transfer" ? "Перевод" : category?.name ?? "Без статьи";
+                          op.type === "transfer" ? "Перевод" : category?.name ??
+                            (op.type === "income" && accountMap.get(op.accountId)?.type === "savings"
+                              ? "Проценты по вкладу"
+                              : "Без статьи");
                         const { Icon, color } = categoryVisual(name);
                         const account = accountMap.get(op.accountId)?.name ?? "—";
                         const target = op.targetAccountId

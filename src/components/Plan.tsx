@@ -15,6 +15,7 @@ const YEARS = [CURRENT_YEAR - 1, CURRENT_YEAR, CURRENT_YEAR + 1];
 export function Plan() {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [accountingStart, setAccountingStart] = useState("");
   const [firstYear, setFirstYear] = useState(CURRENT_YEAR);
   const [lastAddedYear, setLastAddedYear] = useState<number | null>(null);
   const [focusDate, setFocusDate] = useState<string | null>(null);
@@ -35,23 +36,27 @@ export function Plan() {
     try {
       // CORE-4: год живёт в fyStart/fyEnd. startDate — начало учёта, оно
       // нужно как запасной вариант для баз, где год ещё не выбирали.
-      const accountingStart = (await getSetting("startDate")) ?? "";
-      let start = (await getSetting("fyStart")) ?? accountingStart;
+      const savedStart = (await getSetting("startDate")) ?? "";
+      let start = (await getSetting("fyStart")) ?? savedStart;
       let end = (await getSetting("fyEnd")) ?? (start ? `${start.slice(0, 4)}-12-31` : "");
       const lastAdded = await getSetting("lastBudgetYear");
 
-      // Наступил новый год: бюджет сам переходит на текущий.
-      const advance = start && end ? autoAdvanceYear(start, end, todayIso()) : null;
+      // Наступил новый год: бюджет сам переходит на текущий, один раз за год.
+      const lastAuto = await getSetting("lastAutoYear");
+      const advance =
+        start && end ? autoAdvanceYear(start, end, todayIso(), lastAuto ? Number(lastAuto) : null) : null;
       if (advance !== null) {
         const range = yearRange(advance);
         await saveYear(range.start, range.end);
+        await setSetting("lastAutoYear", String(advance));
         start = range.start;
         end = range.end;
       }
 
       setStartDate(start);
       setEndDate(end);
-      setFirstYear(accountingStart ? yearOf(accountingStart) : start ? yearOf(start) : CURRENT_YEAR);
+      setAccountingStart(savedStart);
+      setFirstYear(savedStart ? yearOf(savedStart) : start ? yearOf(start) : CURRENT_YEAR);
       setLastAddedYear(lastAdded ? Number(lastAdded) : null);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -75,7 +80,7 @@ export function Plan() {
 
   // Переход на другой год из шапки бюджета или по выбранной в календаре дате.
   const selectYear = async (year: number, focus: string | null = null) => {
-    const range = yearRange(year);
+    const range = yearRange(year, accountingStart);
     setSaving(true);
     setError(null);
     try {

@@ -2,7 +2,7 @@ import { FormEvent, useState } from "react";
 import { Plus, Trash2, X } from "lucide-react";
 import type { Account, Category, Operation } from "../types";
 import type { Week } from "../lib/finance";
-import { formatMoney } from "../lib/finance";
+import { confirmedOperationId, formatMoney } from "../lib/finance";
 import { parseAmount } from "../lib/amount";
 import { newId, shortDate } from "../lib/dates";
 import { AmountInput } from "./AmountInput";
@@ -10,6 +10,7 @@ import { AmountInput } from "./AmountInput";
 type Row = {
   key: string;
   original: Operation | null; // уже сохранённая запись или null для новой
+  planned: Operation | null; // регулярный платёж, который подтверждает строка
   amount: string;
   date: string;
   description: string;
@@ -23,13 +24,16 @@ type FactEntryDialogProps = {
   week: Week;
   weekNumber: number;
   operations: Operation[];
+  pending: Operation[]; // регулярные платежи недели, ждущие подтверждения
   error: string | null;
   onSave: (upserts: Operation[], deleteIds: string[]) => void;
   onCancel: () => void;
 };
 
-function rowsFor(operations: Operation[], categoryId: string, week: Week): Row[] {
-  const rows = operations
+// Неподтверждённый регулярный платёж подставляется готовой строкой. Сохранение
+// подтверждает его, поэтому «Подтвердить» не запишет ту же сумму второй раз.
+function rowsFor(operations: Operation[], pending: Operation[], categoryId: string, week: Week): Row[] {
+  const rows: Row[] = operations
     .filter(
       (operation) =>
         operation.status === "actual" &&
@@ -42,15 +46,27 @@ function rowsFor(operations: Operation[], categoryId: string, week: Week): Row[]
     .map((operation) => ({
       key: operation.id,
       original: operation,
+      planned: null,
       amount: String(operation.amount),
       date: operation.date,
       description: operation.description
     }));
+  for (const operation of pending) {
+    if (operation.categoryId !== categoryId) continue;
+    rows.push({
+      key: operation.id,
+      original: null,
+      planned: operation,
+      amount: String(operation.amount),
+      date: operation.date,
+      description: operation.description
+    });
+  }
   return rows.length > 0 ? rows : [blankRow(week)];
 }
 
 function blankRow(week: Week, date = week.start): Row {
-  return { key: newId("row"), original: null, amount: "", date, description: "" };
+  return { key: newId("row"), original: null, planned: null, amount: "", date, description: "" };
 }
 
 // Окно ввода факта (замечания куратора 14.12, пункты 19–21): статья сверху,
@@ -66,6 +82,7 @@ export function FactEntryDialog({
   week,
   weekNumber,
   operations,
+  pending,
   error,
   onSave,
   onCancel
@@ -74,7 +91,7 @@ export function FactEntryDialog({
   const [accountId, setAccountId] = useState(
     accounts.some((account) => account.id === defaultAccountId) ? defaultAccountId : accounts[0]?.id ?? ""
   );
-  const [rows, setRows] = useState<Row[]>(() => rowsFor(operations, initialCategoryId, week));
+  const [rows, setRows] = useState<Row[]>(() => rowsFor(operations, pending, initialCategoryId, week));
   const [removed, setRemoved] = useState<string[]>([]);
   const [touched, setTouched] = useState(false);
 
@@ -83,7 +100,7 @@ export function FactEntryDialog({
 
   const changeCategory = (next: string) => {
     setCategoryId(next);
-    setRows(rowsFor(operations, next, week));
+    setRows(rowsFor(operations, pending, next, week));
     setRemoved([]);
     setTouched(false);
   };
@@ -131,12 +148,12 @@ export function FactEntryDialog({
         upserts.push({ ...original, amount, date: row.date, description });
       } else {
         upserts.push({
-          id: newId("op"),
+          id: row.planned ? confirmedOperationId(row.planned.id) : newId("op"),
           date: row.date,
           type: category.type,
           status: "actual",
           categoryId: category.id,
-          accountId,
+          accountId: row.planned?.accountId ?? accountId,
           amount,
           description
         });
@@ -236,6 +253,12 @@ export function FactEntryDialog({
               Итого: <strong>{formatMoney(total)}</strong>
             </span>
           </div>
+          {rows.some((row) => row.planned) && (
+            <p className="field-note">
+              Регулярный платёж подставлен из плана. Сохранение подтвердит его, сумму и дату можно
+              поправить.
+            </p>
+          )}
           {outside && (
             <p className="field-note">Запись с датой вне этой недели попадёт в свою неделю.</p>
           )}

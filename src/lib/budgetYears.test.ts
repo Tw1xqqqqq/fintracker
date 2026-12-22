@@ -5,7 +5,8 @@ import {
   autoAdvanceYear,
   availableYears,
   copyPlanFromPreviousYear,
-  hasOwnPlan
+  hasOwnPlan,
+  yearRange
 } from "./budgetYears";
 
 const prev = generateWeeks("2026-01-01", "2026-12-31");
@@ -36,6 +37,20 @@ describe("годы бюджета", () => {
     expect(autoAdvanceYear("2026-01-01", "2026-12-31", "2027-01-02")).toBe(2027);
     expect(autoAdvanceYear("2026-01-01", "2026-12-31", "2026-12-31")).toBeNull();
     expect(autoAdvanceYear("2026-03-01", "2027-02-28", "2027-03-05")).toBeNull();
+  });
+
+  it("первый год, начатый с даты учёта, тоже сменяется новым", () => {
+    expect(autoAdvanceYear("2026-10-05", "2026-12-31", "2027-01-01")).toBe(2027);
+  });
+
+  it("переход один раз за год: в январе можно вернуться в декабрь", () => {
+    expect(autoAdvanceYear("2026-10-05", "2026-12-31", "2027-01-10", 2027)).toBeNull();
+    expect(autoAdvanceYear("2026-10-05", "2026-12-31", "2028-01-10", 2027)).toBe(2028);
+  });
+
+  it("год начала учёта открывается с даты учёта, остальные с 1 января", () => {
+    expect(yearRange(2026, "2026-10-05")).toEqual({ start: "2026-10-05", end: "2026-12-31" });
+    expect(yearRange(2027, "2026-10-05")).toEqual({ start: "2027-01-01", end: "2027-12-31" });
   });
 });
 

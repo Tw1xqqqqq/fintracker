@@ -52,10 +52,23 @@ export function OperationForm({
     [categories, type]
   );
 
+  // Проценты по вкладу записаны на техническую статью, её нет в списке. При
+  // правке такой записи статья сохраняется, иначе проценты ушли бы в доходы.
+  const technicalCategoryId =
+    initial?.type === "income" &&
+    type === "income" &&
+    initial.accountId === accountId &&
+    initial.categoryId &&
+    accounts.find((account) => account.id === accountId)?.type === "savings" &&
+    !categories.some((c) => c.id === initial.categoryId && !c.technical)
+      ? initial.categoryId
+      : null;
+
   // Категория, выбранная сейчас, должна существовать в отфильтрованном списке.
-  const effectiveCategoryId = availableCategories.some((c) => c.id === categoryId)
-    ? categoryId
-    : availableCategories[0]?.id ?? null;
+  const effectiveCategoryId =
+    categoryId === technicalCategoryId || availableCategories.some((c) => c.id === categoryId)
+      ? categoryId
+      : availableCategories[0]?.id ?? null;
 
   const numericAmount = parseAmount(amount) ?? NaN;
   const isTransferValid =
@@ -144,8 +157,11 @@ export function OperationForm({
                   <select
                     value={effectiveCategoryId ?? ""}
                     onChange={(e) => setCategoryId(e.target.value)}
-                    disabled={availableCategories.length === 0}
+                    disabled={availableCategories.length === 0 && !technicalCategoryId}
                   >
+                    {technicalCategoryId && (
+                      <option value={technicalCategoryId}>Проценты по вкладу</option>
+                    )}
                     {availableCategories.map((category) => (
                       <option key={category.id} value={category.id}>
                         {category.name}

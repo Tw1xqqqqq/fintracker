@@ -1789,6 +1789,7 @@ export function BudgetTable({ weeks, year, years, focusDate, onSelectYear }: Bud
           week={weeks[factContext.weekIdx]}
           weekNumber={factContext.weekIdx + 1}
           operations={operations}
+          pending={factContext.weekIdx === currentIdx ? pendingRecurring : []}
           error={factError}
           onSave={(upserts, deleteIds) => void handleSaveFact(upserts, deleteIds)}
           onCancel={() => setFactContext(null)}
